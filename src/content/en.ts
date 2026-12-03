@@ -1,0 +1,31 @@
+export const en = {
+  portraitPending: 'PORTRAIT ASSET PENDING', visualIndex: 'ENGINEER / 2026', previewLabel: 'App preview', moreScreens: '+N screens', snapshotData: 'SOURCE-LINKED DATA', snapshotOnlySourced: 'Only sourced values are shown.', rolePending: 'Personal ownership and responsibilities will be added once confirmed.', phonePreviewNote: 'Styled preview — real app screens coming later', close: 'Close', detailsView: 'View details',
+  lang: 'en', dir: 'ltr' as const, nav: [['Work','work'],['About','about'],['Training','training'],['Q&A','qa'],['Contact','contact']],
+  status: 'Open to Flutter roles · Port Said, EG', name: "Hi, I'm Youssef Hagag", handle: '7agag', role: 'I build Flutter apps that ship — and stay stable.',
+  proofStart: 'Flutter developer with', proofApps: '2 live apps', proofMiddle: 'on', proofStores: 'Google Play', proofAnd: 'and the', proofAppStore: 'App Store', proofEnd: '. One of them,', proofJuhbuz: 'Juhbuz', proofUsers: 'serves 100+ active users.',
+  tags: ['Flutter','Clean Architecture','BLoC/Cubit'], talk: "Let's talk", apps: 'See my apps', cv: 'Download CV', trust: ['Google Play','App Store','100+ active users','Sentry-monitored'],
+  shipped: 'SHIPPED · AND THE TOOLS BEHIND IT', what: 'What I Do', services: [
+    ['Flutter Mobile Apps','Responsive, store-ready apps for Android and iOS.',['Flutter','Dart','Responsive UI'],'work'],
+    ['Architecture & State','Clear layers and predictable state so code stays testable and easy to grow.',['Clean Architecture','BLoC/Cubit'],'under-hood'],
+    ['Production Readiness','Crash monitoring, safe rollouts, and API integration, with backend literacy.',['Sentry','Remote Config','REST','ASP.NET Core'],'snapshot'],
+  ], work: 'Selected Work', case: 'Case study', live: 'Live on Stores', graduation: 'Graduation Project',
+  screens: 'Screens', swipe: 'Swipe to browse. No misaligned pixels were harmed.', grid: 'Show grid',
+  about: 'About', aboutText: "I'm a Flutter developer from Port Said. I've shipped two apps to Google Play and the App Store, and I care about the unglamorous parts that keep apps alive: clean layers, predictable state, and crash monitoring. I also like explaining backend fundamentals to other students.",
+  facts: ['Military: Exempted','Arabic (Native)','English (B1)'], snapshot: 'Production Snapshot', snapshotSub: 'Numbers I can point to. Sources included.', asOf: 'As of Dec 2026',
+  under: 'Under the hood', typical: 'A typical structure I use', training: 'Training & Education', details: 'Details +',
+  trainingItems: [
+    { name: 'ITI — Mobile Development (Flutter)', date: 'Aug–Sep 2025', detail: '162-hour program: Dart, Flutter, OOP, Git. Plus a 42-hour capstone app built with Clean Architecture and BLoC/Cubit.' },
+    { name: 'ITI — Full Stack .NET', date: 'Jul–Aug 2024', detail: '120-hour program: C#, ASP.NET MVC, Entity Framework, LINQ, SQL Server database design.' },
+    { name: 'B.S. Computer Science — Suez Canal University', date: '2022–2026', detail: undefined },
+  ], qa: 'Quick Q&A', questions: [
+    ['Are you open to roles or collaborations?', 'Yes — I\'m open to Flutter Developer roles and select mobile product builds. The fastest way to reach me is WhatsApp, or Email if you prefer.'],
+    ['Have you shipped and maintained apps in real production?', 'Yes. Two live apps on Google Play and the App Store — Juhbuz (100+ active users) and Capsule. I use Sentry for crash monitoring and Firebase Remote Config for safe rollouts.'],
+    ['How do you architect a Flutter app from day one?', 'I define layer boundaries (Clean Architecture) and predictable state flows (BLoC/Cubit) before writing UI. Business rules stay out of widgets, so the code stays testable and easy to scale.'],
+    ['How well do you work with backend teams?', 'My CS degree and ITI Full Stack .NET training (plus Node.js and SQL Server) mean I understand schemas, REST design, and backend trade-offs. That means faster integration and fewer surprises.'],
+    ['Can you work with an English-speaking team?', 'Yes. My English is B1 and I work with English docs, code, and commit messages. Arabic is my native language.'],
+  ],
+  contact: 'Have a Flutter role or an app idea? Let’s talk.', fastest: 'Fastest', openChat: 'Open chat', sendEmail: 'Send email', connect: 'Connect', viewCode: 'View code', brief: 'or send a brief',
+  nameLabel: 'Name', contactLabel: 'WhatsApp or email', purposeLabel: 'Purpose', messageLabel: 'Message', namePlaceholder: 'Your name', contactPlaceholder: 'Where should I reply?', messagePlaceholder: 'Tell me what you’re building. Bonus points for a deadline that isn’t “yesterday”.',
+  purposes: ['Full-time role','Freelance project','Something else'], sendWhatsApp: 'Send via WhatsApp', sendMail: 'Send via email', copied: 'Copied. Go ahead, I’ll wait.', opened: 'Opened. Hit send — I’ll take it from there.', cvMissing: 'CV will be added soon', footer: 'Aligned to the pixel. Checked twice.', backTop: 'Back to top ↑',
+  before: '[ ENGINEER // LOADING ]', after: 'I take software architecture seriously — myself, a little less.', notFound: "This route isn't registered in my router.", backHome: 'Back home', next: 'Next project', want: 'Want something like this built?', roleLabel: 'My role', context: '01 · Context & Constraint', decision: '02 · Architectural Decision', outcome: '03 · Production Outcome',
+} as const
