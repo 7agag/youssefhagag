@@ -39,7 +39,9 @@ jobs:
       - name: Build
         env:
           GITHUB_ACTIONS: "true"
-        run: npm run build
+        run: |
+          npm run build
+          ls -la dist dist/client || true
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
