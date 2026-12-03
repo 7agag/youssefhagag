@@ -7,8 +7,10 @@ export default defineConfig({
   base: process.env.GITHUB_ACTIONS ? '/portfolio/' : '/',
   plugins: [
     tanstackStart({
+      pages: [{ path: '/en' }, { path: '/ar' }],
       prerender: {
         enabled: true,
+        concurrency: 1,
       },
     }),
     react(),

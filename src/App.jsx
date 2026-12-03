@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useLocation } from '@tanstack/react-router';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { FileDown, Languages, Sun, Moon, ArrowUpRight, Sparkles, Zap, Blocks, Mail, X, Plus, Trash2, Edit3, Upload, Check, Copy, ShieldCheck, Terminal, Layers, Award, ChevronLeft, ChevronRight, RotateCcw, Lock, Cloud, CloudOff, ArrowUp, ArrowDown, FileText, GraduationCap, } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
@@ -656,6 +656,7 @@ const verifyAdminPasscode = async (input, customHashes = null) => {
 // ============================================================================
 export default function App() {
     const location = useLocation();
+    const navigate = useNavigate();
     const [locale, setLocale] = useState(location.pathname.split('/')[1] === 'ar' ? 'ar' : 'en');
     const [theme, setTheme] = useState('dark');
     const isAr = locale === 'ar';
@@ -850,7 +851,7 @@ export default function App() {
         document.documentElement.style.colorScheme = theme;
         document.title = `${data.profile.nameEn || 'Youssef Ali Hagag'} - Portfolio`;
         const glow = data.profile.glowColor || '#8B5CF6';
-        const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#FFFFFF"/><text x="32" y="42" font-family="Inter,system-ui,sans-serif" font-size="29" font-weight="900" fill="#0B0B0D" text-anchor="middle" letter-spacing="-1.5">YH</text></svg>`;        
+        const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="${glow}"/><text x="32" y="42" font-family="Inter,system-ui,sans-serif" font-size="29" font-weight="900" fill="#0B0B0D" text-anchor="middle" letter-spacing="-1.5">YH</text></svg>`;
         const faviconDataUri = `data:image/svg+xml;utf8,${encodeURIComponent(faviconSvg)}`;
         ['icon', 'shortcut icon', 'apple-touch-icon'].forEach((relAttr) => {
             let link = document.querySelector(`link[rel='${relAttr}']`);
@@ -1154,7 +1155,10 @@ export default function App() {
 
           {/* Right Controls: Locale Switcher, Theme Toggle & Contact CTA */}
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setLocale(isAr ? 'en' : 'ar')} aria-label="Toggle Language" className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition cursor-pointer ${subtlePill}`}>
+            <button type="button" onClick={() => {
+                const nextLocale = isAr ? 'en' : 'ar';
+                void navigate({ to: '/$lang', params: { lang: nextLocale } });
+            }} aria-label="Toggle Language" className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition cursor-pointer ${subtlePill}`}>
               <Languages className="w-3.5 h-3.5 text-violet-500"/>
               <span>{isAr ? 'EN' : 'عربي'}</span>
             </button>
