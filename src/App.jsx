@@ -7,11 +7,22 @@ import { getFirestore, doc, setDoc, onSnapshot } from 'firebase/firestore';
 // ============================================================================
 // 1. FIREBASE CONFIGURATION & INITIALIZATION
 // ============================================================================
-const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+const fallbackFirebaseConfig = {
+    apiKey: 'AIzaSyB1j4aND65wxHB-ugb3jbKCb8C1h_fq1_Y',
+    authDomain: 'youssef-portfolio-cms.firebaseapp.com',
+    projectId: 'youssef-portfolio-cms',
+    storageBucket: 'youssef-portfolio-cms.firebasestorage.app',
+    messagingSenderId: '630215720466',
+    appId: '1:630215720466:web:8dde86fe017e8dd7c522cb',
+};
+const firebaseConfig = typeof __firebase_config !== 'undefined' && __firebase_config
+    ? JSON.parse(__firebase_config)
+    : fallbackFirebaseConfig;
 const appId = typeof __app_id !== 'undefined' ? __app_id : 'youssef-dev-portfolio';
-const firebaseApp = firebaseConfig && getApps().length === 0
-    ? initializeApp(firebaseConfig)
-    : getApps()[0] || null;
+const firebaseApp = typeof window !== 'undefined'
+    ? getApps().find((app) => app.name === 'youssef-portfolio-cms') ||
+        initializeApp(firebaseConfig, 'youssef-portfolio-cms')
+    : null;
 const auth = firebaseApp ? getAuth(firebaseApp) : null;
 const db = firebaseApp ? getFirestore(firebaseApp) : null;
 // ============================================================================
@@ -181,7 +192,7 @@ const createLabeledScreenSvg = ({ appName, screenTitle, accent = '#8B5CF6', them
   </svg>`;
     return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 };
-const DEFAULT_CUTOUT_PORTRAIT = '/portrait.png';
+const DEFAULT_CUTOUT_PORTRAIT = `${import.meta.env.BASE_URL}portrait.png`;
 // ============================================================================
 // 3. INITIAL PORTFOLIO DATA (Bilingual EN / AR)
 // ============================================================================
