@@ -4,6 +4,7 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
+  base: process.env.GITHUB_ACTIONS ? '/portfolio/' : '/',
   plugins: [tanstackStart(), react(), tailwindcss()],
   build: { chunkSizeWarningLimit: 750 },
   server: { port: 3000 },
