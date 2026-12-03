@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -7,14 +8,16 @@ import tailwindcss from '@tailwindcss/vite'
 const repoName =
   process.env.GITHUB_REPOSITORY?.split('/')[1] || path.basename(process.cwd())
 
+const cnamePath = path.resolve(process.cwd(), 'public/CNAME')
+const hasCustomDomain =
+  fs.existsSync(cnamePath) && fs.readFileSync(cnamePath, 'utf-8').trim().length > 0
+
 export default defineConfig({
-  base: process.env.GITHUB_ACTIONS ? `/${repoName}/` : '/',
+  base: hasCustomDomain ? '/' : process.env.GITHUB_ACTIONS ? `/${repoName}/` : '/',
   plugins: [
     tanstackStart({
-      pages: [{ path: '/en' }, { path: '/ar' }],
       prerender: {
         enabled: true,
-        concurrency: 1,
       },
     }),
     react(),
