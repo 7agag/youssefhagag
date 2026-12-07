@@ -18,6 +18,8 @@ export default defineConfig({
     tanstackStart({
       prerender: {
         enabled: true,
+        // Crawl the locale links, but never turn the static CV PDF into a page.
+        filter: (page) => !page.path.endsWith('.pdf'),
       },
     }),
     react(),

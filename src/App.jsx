@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
-import { FileDown, Languages, Sun, Moon, ArrowUpRight, Sparkles, Zap, Blocks, Mail, X, Plus, Trash2, Edit3, Upload, Check, Copy, ShieldCheck, Terminal, Layers, Award, ChevronLeft, ChevronRight, RotateCcw, Lock, Cloud, CloudOff, ArrowUp, ArrowDown, FileText, GraduationCap, } from 'lucide-react';
+import { FileDown, Languages, Sun, Moon, ArrowUpRight, Sparkles, Zap, Blocks, Mail, X, Plus, Trash2, Edit3, Upload, Check, Copy, ShieldCheck, Terminal, Layers, Award, ChevronLeft, ChevronRight, RotateCcw, Lock, Cloud, CloudOff, ArrowUp, ArrowDown, FileText, GraduationCap, Boxes, Database, Loader2 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, doc, setDoc, onSnapshot } from 'firebase/firestore';
@@ -192,7 +192,8 @@ const createLabeledScreenSvg = ({ appName, screenTitle, accent = '#8B5CF6', them
   </svg>`;
     return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 };
-const DEFAULT_CUTOUT_PORTRAIT = `${import.meta.env.BASE_URL}portrait.png`;
+const DEFAULT_CUTOUT_PORTRAIT = `${import.meta.env.BASE_URL}portrait.webp`;
+const DEFAULT_PORTRAIT_SRCSET = `${import.meta.env.BASE_URL}portrait-800.webp 800w, ${import.meta.env.BASE_URL}portrait-1200.webp 1200w`;
 // ============================================================================
 // 3. INITIAL PORTFOLIO DATA (Bilingual EN / AR)
 // ============================================================================
@@ -213,15 +214,15 @@ const INITIAL_PORTFOLIO_DATA = {
         availabilityAr: 'متاح للعمل · مقيم في مصر، وأبني تطبيقات للعالم كله 🚀',
         locationEn: 'Based in Egypt · Shipping Worldwide',
         locationAr: 'مقيم في مصر · متاح للعمل عن بُعد من أي مكان',
-        hookEn: 'Flutter & Software Engineer shipping resilient, offline-first mobile apps with Clean Architecture, BLoC, and instant OTA delivery — from zero to Google Play & App Store.',
-        hookAr: 'مهندس برمجيات وتطبيقات Flutter أبني تطبيقات موبايل عالية الاعتمادية بمعمارية نظيفة (Clean Architecture) وتحديثات فورية — من الفكرة حتى النشر على Google Play و App Store.',
+        hookEn: 'I build Flutter apps that work offline and update instantly, with no store review wait. 2 are live on Google Play & App Store.',
+        hookAr: 'أبني تطبيقات Flutter تعمل دون اتصال وتُحدَّث فورًا، دون انتظار مراجعة المتاجر. تطبيقان منها متاحان الآن على Google Play و App Store.',
         links: {
             github: 'https://github.com/7agag',
             linkedin: 'https://linkedin.com/in/youssef-7agag',
-            email: 'Youssef_hagag@icloud.com',
+            email: 'youssef.ali.hagag@gmail.com',
             whatsapp: '201205500464',
-            cvUrl: '#cv-download',
-            cvFileName: '',
+            cvUrl: `${import.meta.env.BASE_URL}Youssef-Hagag-CV.pdf`,
+            cvFileName: 'Youssef-Hagag-CV.pdf',
         },
     },
     stackTicker: [
@@ -247,25 +248,25 @@ const INITIAL_PORTFOLIO_DATA = {
     metrics: [
         {
             id: 'm_users',
-            value: '+100',
-            labelEn: 'Active Production Users',
-            labelAr: 'مستخدم نشط في الإنتاج',
+            value: '100+',
+            labelEn: 'Active students on Juhbuz',
+            labelAr: 'طالب نشط على جهبذ',
             subEn: 'Live learners using Juhbuz on iOS & Android',
             subAr: 'طلاب نشطون على منصة جهبذ عبر أندرويد و iOS',
         },
         {
             id: 'm_apps',
-            value: '2 Live',
-            labelEn: 'Published Store Apps',
-            labelAr: 'تطبيقات منشورة على المتاجر',
-            subEn: 'Juhbuz & Capsule on Google Play & App Store',
-            subAr: 'جهبذ وكبسولة متاحان رسميًا للتحميل',
+            value: '2',
+            labelEn: 'Apps live on Google Play & App Store',
+            labelAr: 'تطبيقات متاحة على Google Play و App Store',
+            subEn: 'Juhbuz & Capsule, published on both stores',
+            subAr: 'جهبذ وكبسولة، منشوران على المتجرين',
         },
         {
             id: 'm_iti',
-            value: '282+ Hrs',
-            labelEn: 'Intensive ITI Engineering',
-            labelAr: 'ساعة تدريب مكثف في ITI',
+            value: '282+',
+            labelEn: 'Hours of ITI engineering training',
+            labelAr: 'ساعة تدريب هندسي في ITI',
             subEn: '162h Mobile Flutter + 120h Full-Stack .NET',
             subAr: '١٦٢ ساعة Flutter + ١٢٠ ساعة Full-Stack .NET',
         },
@@ -278,8 +279,8 @@ const INITIAL_PORTFOLIO_DATA = {
             roleEn: 'Software & Mobile Engineer',
             roleAr: 'مهندس برمجيات وتطبيقات موبايل',
             org: 'Crew Code',
-            descEn: 'Led end-to-end Flutter architecture, CI/CD OTA delivery via Shorebird, and store releases for production EdTech platforms.',
-            descAr: 'قيادة معمارية تطبيقات Flutter، والتحديثات الفورية عبر Shorebird، ونشر التطبيقات التعليمية على المتاجر.',
+            descEn: 'Built end-to-end Flutter architecture, CI/CD OTA delivery via Shorebird, and store releases for production EdTech platforms.',
+            descAr: 'بناء معمارية تطبيقات Flutter، والتحديثات الفورية عبر Shorebird، ونشر التطبيقات التعليمية على المتاجر.',
         },
         {
             id: 'exp_iti',
@@ -366,7 +367,7 @@ const INITIAL_PORTFOLIO_DATA = {
             stack: ['Flutter', 'Dart', 'BLoC', 'Firebase', 'Shorebird OTA', 'Sentry', 'AI RAG'],
             links: {
                 googlePlay: 'https://play.google.com/store/apps/details?id=com.CrewCode.gahbaz',
-                appStore: 'https://apps.apple.com',
+                appStore: 'https://apps.apple.com/app/id6814811285',
                 github: '',
             },
             screens: [
@@ -433,7 +434,7 @@ const INITIAL_PORTFOLIO_DATA = {
             stack: ['Flutter', 'Dart', 'Clean Architecture', 'BLoC', 'REST API'],
             links: {
                 googlePlay: 'https://play.google.com/store/apps/details?id=com.CrewCode.doublem',
-                appStore: 'https://apps.apple.com',
+                appStore: 'https://apps.apple.com/app/id6816128909',
                 github: '',
             },
             screens: [
@@ -490,7 +491,7 @@ const INITIAL_PORTFOLIO_DATA = {
             links: {
                 googlePlay: '',
                 appStore: '',
-                github: 'https://github.com/7agag',
+                github: 'https://github.com/7agag/aqar.app',
             },
             screens: [
                 {
@@ -658,11 +659,72 @@ export default function App() {
     const location = useLocation();
     const navigate = useNavigate();
     const [locale, setLocale] = useState(location.pathname.split('/')[1] === 'ar' ? 'ar' : 'en');
-    const [theme, setTheme] = useState('dark');
+    const [theme, setTheme] = useState(() => {
+        if (typeof window === 'undefined')
+            return 'dark';
+        try {
+            return window.localStorage.getItem('portfolio-theme') === 'light' ? 'light' : 'dark';
+        }
+        catch {
+            return 'dark';
+        }
+    });
+    const [activeSection, setActiveSection] = useState('ui-layer');
+    const [keyboardOpen, setKeyboardOpen] = useState(false);
+    const [copiedEmail, setCopiedEmail] = useState(false);
+    const [formStatus, setFormStatus] = useState('idle');
+    const [formError, setFormError] = useState('');
+    const modalRef = useRef(null);
+    const previousFocusRef = useRef(null);
+    const touchStartXRef = useRef(0);
     const isAr = locale === 'ar';
     useEffect(() => {
         setLocale(location.pathname.split('/')[1] === 'ar' ? 'ar' : 'en');
     }, [location.pathname]);
+    // Resolve the theme before/after paint without a flash: the inline root
+    // script sets the class, this keeps React state, storage and the browser
+    // chrome in sync afterwards.
+    useEffect(() => {
+        const root = document.documentElement;
+        root.classList.toggle('dark', theme === 'dark');
+        root.classList.toggle('light', theme === 'light');
+        root.style.colorScheme = theme;
+        const themeMeta = document.querySelector('meta[name="theme-color"]');
+        if (themeMeta)
+            themeMeta.setAttribute('content', theme === 'dark' ? '#0B0B0D' : '#FAFAF9');
+        try {
+            window.localStorage.setItem('portfolio-theme', theme);
+        }
+        catch {
+            /* storage can be unavailable in private mode */
+        }
+    }, [theme]);
+    // Scroll-tracked active section for the mobile dock.
+    useEffect(() => {
+        if (typeof IntersectionObserver === 'undefined')
+            return;
+        const ids = ['ui-layer', 'domain-layer', 'data-layer', 'contact-layer'];
+        const elements = ids.map((id) => document.getElementById(id)).filter(Boolean);
+        if (elements.length === 0)
+            return;
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (entry.isIntersecting)
+                    setActiveSection(entry.target.id);
+            });
+        }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+        elements.forEach((element) => observer.observe(element));
+        return () => observer.disconnect();
+    }, []);
+    // Hide the fixed dock while the on-screen keyboard is open.
+    useEffect(() => {
+        const viewport = window.visualViewport;
+        if (!viewport)
+            return;
+        const onResize = () => setKeyboardOpen(window.innerHeight - viewport.height > 140);
+        viewport.addEventListener('resize', onResize);
+        return () => viewport.removeEventListener('resize', onResize);
+    }, []);
     // Cloud-Backed Portfolio Data State
     const [data, setData] = useState(INITIAL_PORTFOLIO_DATA);
     const [draftData, setDraftData] = useState(INITIAL_PORTFOLIO_DATA);
@@ -885,6 +947,62 @@ export default function App() {
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [isAdminUnlocked, data]);
+    // Modal: focus trap, focus restore, and body scroll lock.
+    useEffect(() => {
+        if (!selectedProject)
+            return;
+        previousFocusRef.current = document.activeElement;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        const dialog = modalRef.current;
+        const getFocusable = () => dialog
+            ? Array.from(dialog.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+            : [];
+        const focusable = getFocusable();
+        focusable[0]?.focus();
+        const onKeyDown = (event) => {
+            if (event.key !== 'Tab')
+                return;
+            const items = getFocusable();
+            if (items.length === 0)
+                return;
+            const first = items[0];
+            const last = items[items.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            }
+            else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        };
+        dialog?.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.body.style.overflow = previousOverflow;
+            dialog?.removeEventListener('keydown', onKeyDown);
+            if (previousFocusRef.current instanceof HTMLElement)
+                previousFocusRef.current.focus();
+        };
+    }, [selectedProject]);
+    // Keep structured data in sync with the CMS profile after load.
+    useEffect(() => {
+        const script = document.getElementById('person-jsonld');
+        if (!script)
+            return;
+        const sameAs = [data.profile.links.github, data.profile.links.linkedin].filter(Boolean);
+        script.textContent = JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'Person',
+            name: isAr ? data.profile.nameAr : data.profile.nameEn,
+            alternateName: '7agag',
+            jobTitle: isAr ? data.profile.roleAr : data.profile.roleEn,
+            email: data.profile.links.email,
+            url: 'https://youssefhagag.is-a.dev/',
+            image: 'https://youssefhagag.is-a.dev/og.png',
+            sameAs,
+        });
+    }, [data.profile, isAr]);
     // Upload Handlers (Update Draft -> Requires Save Click)
     const handleFileUpload = (file, onSuccess) => {
         if (!file)
@@ -1067,51 +1185,95 @@ export default function App() {
         const body = `Name/Company: ${briefForm.name}\nScope: ${briefForm.scope}\n\nDetails:\n${briefForm.details}`;
         window.location.href = `mailto:${data.profile.links.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
     };
-    // Matte Charcoal Black (#0B0B0D) + Electric Violet (#8B5CF6) + Crisp White Palette
+    const handleBriefSubmit = (event) => {
+        event.preventDefault();
+        if (formStatus === 'sending')
+            return;
+        if (!briefForm.name.trim()) {
+            setFormError(isAr ? 'اكتب اسمك أو اسم الشركة.' : 'Please add your name or company.');
+            setFormStatus('error');
+            return;
+        }
+        if (briefForm.details.trim().length < 10) {
+            setFormError(isAr ? 'اكتب تفاصيل أكثر (١٠ أحرف على الأقل).' : 'Please add a few details (at least 10 characters).');
+            setFormStatus('error');
+            return;
+        }
+        setFormError('');
+        setFormStatus('sending');
+        try {
+            handleSendEmail();
+            setFormStatus('success');
+        }
+        catch {
+            setFormError(isAr ? 'تعذر فتح تطبيق البريد. استخدم زر نسخ الإيميل.' : 'Could not open your email app. Use Copy Email instead.');
+            setFormStatus('error');
+        }
+    };
+    const handleScreenTouchStart = (event) => {
+        touchStartXRef.current = event.touches[0].clientX;
+    };
+    const handleScreenTouchEnd = (event) => {
+        if (!selectedProject?.screens || selectedProject.screens.length < 2)
+            return;
+        const delta = event.changedTouches[0].clientX - touchStartXRef.current;
+        if (Math.abs(delta) < 40)
+            return;
+        const length = selectedProject.screens.length;
+        setActiveScreenIdx((prev) => delta < 0 ? (prev + 1) % length : (prev - 1 + length) % length);
+    };
+    const copyEmail = async () => {
+        const email = data.profile.links.email;
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(email);
+            }
+            else {
+                const textArea = document.createElement('textarea');
+                textArea.value = email;
+                textArea.setAttribute('readonly', '');
+                textArea.style.position = 'fixed';
+                textArea.style.opacity = '0';
+                document.body.appendChild(textArea);
+                textArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textArea);
+            }
+            setCopiedEmail(true);
+            triggerToast(isAr ? 'تم نسخ الإيميل' : 'Email copied');
+            window.setTimeout(() => setCopiedEmail(false), 2200);
+        }
+        catch {
+            triggerToast(isAr ? 'تعذر نسخ الإيميل' : 'Could not copy the email');
+        }
+    };
+    // Theme tokens live in src/styles.css; these strings are the only
+    // public-page class constants that need to know about them.
     const isDark = theme === 'dark';
-    const accentText = isDark ? 'text-violet-400' : 'text-violet-600';
-    const accentSubText = isDark ? 'text-violet-300' : 'text-violet-700';
-    const accentHoverText = isDark ? 'hover:text-violet-400' : 'hover:text-violet-600';
+    const accentText = 'text-accent-text';
+    const accentSubText = 'text-accent-subtext';
+    const accentHoverText = 'hover:text-accent-text';
     const activeGlowColor = (showAdminDrawer ? draftData.profile.glowColor : data.profile.glowColor) || '#8B5CF6';
     const isOpenToWork = (showAdminDrawer ? draftData.profile.isOpenToWork : data.profile.isOpenToWork) ?? true;
-    const shellBg = isDark ? 'bg-[#0B0B0D] text-[#FAFAFA]' : 'bg-[#FAFAFA] text-[#09090B]';
-    const cardSurface = isDark
-        ? 'bg-[#121216]/90 border-white/[0.08] hover:border-violet-500/45'
-        : 'bg-white border-zinc-200/90 hover:border-violet-600/50 shadow-sm';
-    const mutedText = isDark ? 'text-zinc-400' : 'text-zinc-600';
-    const subtlePill = isDark
-        ? 'bg-[#16161B] border-white/[0.08] text-zinc-200'
-        : 'bg-zinc-100 border-zinc-200/90 text-zinc-800';
-    const selectSurface = isDark
-        ? 'bg-[#121216] border-white/[0.1] text-zinc-100'
-        : 'bg-white border-zinc-300 text-zinc-900';
+    const shellBg = 'bg-bg text-ink';
+    const cardSurface = 'bg-surface/90 border-line hover:border-accent/45 shadow-sm';
+    const mutedText = 'text-muted';
+    const subtlePill = 'bg-surface-2 border-line text-ink';
+    const selectSurface = 'bg-surface border-line-strong text-ink';
     const tickerItems = data.stackTicker && data.stackTicker.length > 0
         ? data.stackTicker
         : INITIAL_PORTFOLIO_DATA.stackTicker;
     const educationItems = data.education && data.education.length > 0
         ? data.education
         : INITIAL_PORTFOLIO_DATA.education;
-    return (<div className={`min-h-screen transition-colors duration-300 selection:bg-violet-500/30 ${shellBg}`}>
-      <style>{`
-        @keyframes youssefMarqueeLtr {
-          0% { transform: translateX(0%); }
-          100% { transform: translateX(-50%); }
-        }
-        @keyframes youssefMarqueeRtl {
-          0% { transform: translateX(0%); }
-          100% { transform: translateX(50%); }
-        }
-        .youssef-marquee-track {
-          display: flex;
-          width: max-content;
-          animation: ${isAr ? 'youssefMarqueeRtl' : 'youssefMarqueeLtr'} 32s linear infinite;
-        }
-        .youssef-marquee-wrapper:hover .youssef-marquee-track {
-          animation-play-state: paused;
-        }
-      `}</style>
+    const cvHref = data.profile.links.cvUrl && data.profile.links.cvUrl !== '#cv-download'
+        ? data.profile.links.cvUrl
+        : `${import.meta.env.BASE_URL}Youssef-Hagag-CV.pdf`;
+    const cvFileName = data.profile.links.cvFileName || 'Youssef-Hagag-CV.pdf';
+    const nextLocale = isAr ? 'en' : 'ar';
+    return (<div className={`min-h-screen transition-colors duration-300 ${shellBg}`}>
       {/* Toast Notification */}
-      {toastMessage && (<div className="fixed bottom-6 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 z-[120] px-4 py-2.5 rounded-full bg-violet-600 text-white text-xs font-semibold shadow-xl flex items-center gap-2">
+      {toastMessage && (<div role="status" aria-live="polite" className="fixed bottom-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom)+0.75rem)] md:bottom-6 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 z-[120] px-4 py-2.5 rounded-full bg-accent text-white text-xs font-semibold shadow-xl flex items-center gap-2">
           <Sparkles className="w-3.5 h-3.5"/>
           <span>{toastMessage}</span>
         </div>)}
@@ -1119,11 +1281,11 @@ export default function App() {
       {/* ====================================================================
             TOP NAVIGATION BAR (Clean Architecture Sequence: UI -> Domain -> Data)
         ==================================================================== */}
-      <header className={`sticky top-0 z-40 border-b backdrop-blur-xl transition-colors ${isDark ? 'bg-[#0B0B0D]/85 border-white/[0.08]' : 'bg-[#FAFAFA]/85 border-zinc-200/80'}`}>
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <header className="sticky top-0 z-40 border-b border-line bg-bg/85 backdrop-blur-xl transition-colors">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
           {/* Brand + Secret Coffee Meme Trigger */}
-          <div className="flex items-center gap-2.5">
-            <a href="#ui-layer" className="font-mono font-extrabold text-sm sm:text-base tracking-tight flex items-center gap-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <a href="#ui-layer" className="min-h-[44px] font-mono font-extrabold text-xs sm:text-base tracking-tight flex items-center gap-1 whitespace-nowrap">
               <span className={accentText}>&lt;</span>
               <span>{data.profile.siteTitle || 'YoussefHagag.dev'}</span>
               <span className={accentText}>/&gt;</span>
@@ -1137,7 +1299,7 @@ export default function App() {
             else {
                 setShowPinGate(true);
             }
-        }} title={isAr ? 'صب القهوة ☕' : 'Brew Coffee ☕'} className={`px-2.5 py-0.5 rounded-full border text-[10px] sm:text-[11px] ${isAr ? 'font-sans font-bold' : 'font-mono'} transition cursor-pointer hover:border-violet-500/60 ${subtlePill}`}>
+        }} title={isAr ? 'صب القهوة ☕' : 'Brew Coffee ☕'} className={`min-h-[44px] px-2.5 py-1 rounded-full border text-xs ${isAr ? 'font-sans font-bold' : 'font-mono'} transition cursor-pointer hover:border-accent/60 ${subtlePill}`}>
               {isAr ? 'قهوتك؟ ☕' : 'coffee ☕'}
             </button>
           </div>
@@ -1148,26 +1310,29 @@ export default function App() {
             { href: '#ui-layer', en: 'UI', ar: 'الواجهة (UI)' },
             { href: '#domain-layer', en: 'Domain', ar: 'المشاريع (Domain)' },
             { href: '#data-layer', en: 'Data', ar: 'البيانات والخبرات (Data)' },
-        ].map((item) => (<a key={item.href} href={item.href} className={`px-3.5 py-1.5 rounded-full transition ${mutedText} ${accentHoverText}`}>
+        ].map((item) => (<a key={item.href} href={item.href} className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-3.5 py-1.5 rounded-full transition ${mutedText} ${accentHoverText}`}>
                 {isAr ? item.ar : item.en}
               </a>))}
           </nav>
 
           {/* Right Controls: Locale Switcher, Theme Toggle & Contact CTA */}
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => {
-                const nextLocale = isAr ? 'en' : 'ar';
+            <a href={`${import.meta.env.BASE_URL}${nextLocale}`} hrefLang={nextLocale} onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0)
+                    return;
+                event.preventDefault();
                 void navigate({ to: '/$lang', params: { lang: nextLocale } });
-            }} aria-label="Toggle Language" className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold transition cursor-pointer ${subtlePill}`}>
-              <Languages className="w-3.5 h-3.5 text-violet-500"/>
+            }} aria-label={isAr ? 'EN — Switch to English' : 'عربي — التبديل إلى العربية'} className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-full border text-xs font-semibold transition ${subtlePill}`}>
+              <Languages className="w-4 h-4 text-accent-text"/>
               <span>{isAr ? 'EN' : 'عربي'}</span>
+            </a>
+
+            <button type="button" onClick={() => setTheme(isDark ? 'light' : 'dark')} aria-label={isAr ? 'تبديل المظهر' : 'Toggle theme'} className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border transition cursor-pointer ${subtlePill}`}>
+              <Sun className="w-4 h-4 text-amber-400 light:hidden"/>
+              <Moon className="w-4 h-4 text-accent-text hidden light:block"/>
             </button>
 
-            <button type="button" onClick={() => setTheme(isDark ? 'light' : 'dark')} aria-label="Toggle Theme" className={`p-2 rounded-full border transition cursor-pointer ${subtlePill}`}>
-              {isDark ? <Sun className="w-4 h-4 text-amber-400"/> : <Moon className="w-4 h-4 text-violet-600"/>}
-            </button>
-
-            <a href="#contact-layer" className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition shadow-md shadow-violet-600/20">
+            <a href="#contact-layer" className="hidden sm:inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-xs font-bold transition shadow-md shadow-accent/20">
               <span>{isAr ? 'تواصل معي' : "Let's Talk"}</span>
               <ArrowUpRight className="w-3.5 h-3.5"/>
             </a>
@@ -1182,10 +1347,8 @@ export default function App() {
         <section className="relative pt-8 pb-10 sm:pt-12 sm:pb-16 max-w-6xl mx-auto px-4 sm:px-6">
           {/* Availability Status Pill (Emerald Green when Open to Work) */}
           <div className="flex justify-center mb-6 sm:mb-8">
-            <div className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-[11px] sm:text-xs font-semibold ${isOpenToWork
-            ? isDark
-                ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
-                : 'bg-emerald-500/10 border-emerald-600/35 text-emerald-800'
+            <div className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs font-semibold ${isOpenToWork
+            ? 'bg-success/10 border-success-border text-success-text'
             : subtlePill}`}>
               <span className="relative flex h-2.5 w-2.5">
                 <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${isOpenToWork ? 'bg-emerald-400' : 'bg-amber-400'}`}/>
@@ -1201,18 +1364,16 @@ export default function App() {
             <div style={{ backgroundColor: activeGlowColor }} className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[240px] h-[240px] sm:w-[420px] sm:h-[420px] rounded-full blur-[110px] opacity-25 pointer-events-none"/>
 
             {/* Giant Background Name */}
-            <div aria-hidden="true" className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none leading-[0.88] tracking-tighter uppercase font-black text-center">
-              {isAr ? (<span style={{ fontSize: 'clamp(3.2rem, 15vw, 10.5rem)' }} className={isDark ? 'text-white/[0.06]' : 'text-zinc-900/[0.07]'}>
+            <div aria-hidden="true" className="absolute inset-0 -translate-y-3 sm:-translate-y-5 flex flex-col items-center justify-center pointer-events-none leading-[0.88] tracking-tighter uppercase font-black text-center">
+              {isAr ? (<span style={{ fontSize: 'clamp(3.2rem, 15vw, 10.5rem)' }} className="text-[color:var(--watermark-fill)]">
                   {data.profile.bgNameAr || 'يوسف حجاج'}
                 </span>) : (<>
-                  <span style={{ fontSize: 'clamp(3.1rem, 16.5vw, 11rem)' }} className={isDark ? 'text-white/[0.06]' : 'text-zinc-900/[0.07]'}>
+                  <span style={{ fontSize: 'clamp(3.1rem, 16.5vw, 11rem)' }} className="text-[color:var(--watermark-fill)]">
                     {data.profile.bgNameEn1 || 'Youssef'}
                   </span>
                   <span style={{
                 fontSize: 'clamp(3.1rem, 16.5vw, 11rem)',
-                WebkitTextStroke: isDark
-                    ? '1.5px rgba(255,255,255,0.14)'
-                    : '1.5px rgba(24,24,27,0.26)',
+                WebkitTextStroke: '1.5px var(--watermark-stroke)',
                 color: 'transparent',
             }}>
                     {data.profile.bgNameEn2 || 'Hagag'}
@@ -1232,9 +1393,11 @@ export default function App() {
               )}
               <img
                 src={portraitUrl}
+                srcSet={portraitUrl === DEFAULT_CUTOUT_PORTRAIT ? DEFAULT_PORTRAIT_SRCSET : undefined}
+                sizes="(max-width: 640px) 310px, 500px"
                 alt={isAr ? data.profile.nameAr : data.profile.nameEn}
-                width={3000}
-                height={4000}
+                width={1200}
+                height={1600}
                 loading="eager"
                 fetchPriority="high"
                 decoding="async"
@@ -1247,36 +1410,29 @@ export default function App() {
           </div>
 
           {/* Identity Headline, Bio Hook & Primary Action Buttons */}
-          <div className="relative z-20 -mt-2 sm:-mt-4 text-center max-w-3xl mx-auto space-y-4">
+          <div className="relative z-20 mt-6 sm:mt-8 text-center max-w-3xl mx-auto space-y-4">
             <div className="space-y-1.5">
               <p className={`font-mono text-xs sm:text-sm font-bold tracking-wide uppercase ${accentText}`}>
                 {isAr ? data.profile.roleAr : data.profile.roleEn}
               </p>
-              <h1 className="text-3xl sm:text-5xl font-black tracking-tight">
+              <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-balance">
                 {isAr ? data.profile.nameAr : data.profile.nameEn}
               </h1>
             </div>
 
-            <p className={`text-sm sm:text-base leading-relaxed max-w-2xl mx-auto ${mutedText}`}>
+            <p className={`text-sm sm:text-base leading-relaxed max-w-2xl mx-auto text-balance ${mutedText}`}>
               {isAr ? data.profile.hookAr : data.profile.hookEn}
             </p>
 
             {/* Hero Primary & Secondary CTAs */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-2">
-              <a href="#domain-layer" className="min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white text-xs sm:text-sm font-bold transition shadow-lg shadow-violet-600/25">
+              <a href="#domain-layer" className="min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-accent hover:bg-accent-hover text-white text-sm font-bold transition shadow-lg shadow-accent/25">
                 <Layers className="w-4 h-4"/>
                 <span>{isAr ? 'استكشف مشاريع الإنتاج' : 'Explore Production Work'}</span>
               </a>
 
-              <a href={data.profile.links.cvUrl} download={data.profile.links.cvFileName || 'Youssef_Ali_Hagag_CV.pdf'} onClick={(e) => {
-            if (data.profile.links.cvUrl === '#cv-download') {
-                e.preventDefault();
-                triggerToast(isAr
-                    ? 'ارفع ملف الـ CV من قائمة coffee ☕ فوق لحفظه هنا'
-                    : 'Upload your CV PDF from the coffee ☕ menu above to activate');
-            }
-        }} className={`min-h-[46px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl border text-xs sm:text-sm font-bold transition ${subtlePill} hover:border-violet-500/50`}>
-                <FileDown className="w-4 h-4 text-violet-500"/>
+              <a href={cvHref} download={cvFileName} className={`min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl border text-sm font-bold transition ${subtlePill} hover:border-accent/50`}>
+                <FileDown className="w-4 h-4 text-accent-text"/>
                 <span>{isAr ? 'تحميل السيرة الذاتية (CV)' : 'Download CV'}</span>
               </a>
             </div>
@@ -1286,19 +1442,24 @@ export default function App() {
         {/* ====================================================================
             SMOOTH INFINITE MARQUEE TECH STACK TICKER
         ==================================================================== */}
-        <section aria-label="Core Engineering Stack" className="border-y border-zinc-500/15 py-4 overflow-hidden youssef-marquee-wrapper" style={{
-            WebkitMaskImage: 'linear-gradient(to right, transparent, black 8%, black 92%, transparent)',
-            maskImage: 'linear-gradient(to right, transparent, black 8%, black 92%, transparent)',
-        }}>
-          <div className="youssef-marquee-track gap-3">
-            {[...tickerItems, ...tickerItems].map((item, idx) => (<div key={`${item.id}_${idx}`} className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs font-semibold transition shrink-0 ${subtlePill} ${isDark
-                ? 'hover:border-violet-500/50 hover:text-violet-300'
-                : 'hover:border-violet-600/50 hover:text-violet-700 hover:bg-violet-500/10'}`}>
-                <span className={accentText}>
-                  <BrandIcon name={item.icon} className="w-3.5 h-3.5"/>
-                </span>
-                <span>{item.label}</span>
-              </div>))}
+        <section aria-label={isAr ? 'حزمة الهندسة' : 'Core engineering stack'} tabIndex={0} className="marquee-wrapper border-y border-line py-4 overflow-hidden">
+          <div className="marquee-track">
+            <div className="marquee-group">
+              {tickerItems.map((item) => (<span key={item.id} className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs font-semibold transition shrink-0 ${subtlePill} hover:border-accent/50 hover:text-accent-text`}>
+                  <span className={accentText}>
+                    <BrandIcon name={item.icon} className="w-3.5 h-3.5"/>
+                  </span>
+                  <span>{item.label}</span>
+                </span>))}
+            </div>
+            <div className="marquee-group">
+              {tickerItems.map((item) => (<span key={`dup_${item.id}`} aria-hidden="true" className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border text-xs font-semibold transition shrink-0 ${subtlePill} hover:border-accent/50 hover:text-accent-text`}>
+                  <span className={accentText}>
+                    <BrandIcon name={item.icon} className="w-3.5 h-3.5"/>
+                  </span>
+                  <span>{item.label}</span>
+                </span>))}
+            </div>
           </div>
         </section>
 
@@ -1317,93 +1478,104 @@ export default function App() {
             </div>
             <p className={`text-xs sm:text-sm max-w-md ${mutedText}`}>
               {isAr
-            ? 'اضغط على أي مشروع لاستعراض واجهات التطبيق والقرارات المعمارية وروابط المتاجر.'
-            : 'Click any project card to inspect labeled app screens, Clean Architecture decisions, and store releases.'}
+            ? 'اضغط على البطاقة لعرض المعمارية والواجهات وروابط المتاجر.'
+            : 'Tap a card for architecture, labeled screens, and store releases.'}
             </p>
           </div>
 
           {/* Projects Grid */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
-            {data.projects.map((project) => (<article key={project.id} onClick={() => {
+            {data.projects.map((project) => {
+            const hasScreens = Array.isArray(project.screens) && project.screens.length > 0;
+            const title = isAr ? project.titleAr : project.titleEn;
+            const openProject = () => {
+                if (!hasScreens)
+                    return;
                 setSelectedProject(project);
                 setActiveScreenIdx(0);
-            }} className={`group rounded-2xl sm:rounded-3xl border p-5 sm:p-6 flex flex-col justify-between gap-5 transition-all duration-300 cursor-pointer hover:-translate-y-1 ${cardSurface}`}>
-                <div className="space-y-4">
-                  {/* Top Row: App Icon & Store Availability Indicators */}
-                  <div className="flex items-start justify-between gap-3">
-                    <img src={project.iconUrl} alt={isAr ? project.titleAr : project.titleEn} className="w-14 h-14 rounded-2xl object-cover shadow-md"/>
-                    <div className="flex items-center gap-1.5">
-                      {project.links.googlePlay && (<span title="Published on Google Play" className={`p-2 rounded-xl border ${subtlePill} text-emerald-500`}>
-                          <BrandIcon name="googleplay" className="w-3.5 h-3.5"/>
-                        </span>)}
-                      {project.links.appStore && (<span title="Published on App Store" className={`p-2 rounded-xl border ${subtlePill} ${isDark ? 'text-zinc-200' : 'text-zinc-800'}`}>
-                          <BrandIcon name="appstore" className="w-3.5 h-3.5"/>
-                        </span>)}
-                      {project.links.github && (<span title="Source on GitHub" className={`p-2 rounded-xl border ${subtlePill}`}>
-                          <BrandIcon name="github" className="w-3.5 h-3.5"/>
-                        </span>)}
-                    </div>
+            };
+            const CardTrigger = hasScreens ? 'button' : 'div';
+            return (<article key={project.id} className={`group rounded-2xl sm:rounded-3xl border p-5 sm:p-6 flex flex-col justify-between gap-5 transition-all duration-300 ${hasScreens ? 'hover:-translate-y-1' : ''} ${cardSurface}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <img src={project.iconUrl} alt="" className="w-14 h-14 rounded-2xl object-cover shadow-md"/>
+                  <div className="flex items-center gap-1.5">
+                    {project.links.googlePlay && (<a href={project.links.googlePlay} target="_blank" rel="noopener noreferrer" aria-label={`${title} — Google Play`} title="Google Play" className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border transition hover:border-accent/60 text-success ${subtlePill}`}>
+                        <BrandIcon name="googleplay" className="w-4 h-4"/>
+                      </a>)}
+                    {project.links.appStore && (<a href={project.links.appStore} target="_blank" rel="noopener noreferrer" aria-label={`${title} — App Store`} title="App Store" className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border transition hover:border-accent/60 text-ink ${subtlePill}`}>
+                        <BrandIcon name="appstore" className="w-4 h-4"/>
+                      </a>)}
+                    {project.links.github && (<a href={project.links.github} target="_blank" rel="noopener noreferrer" aria-label={`${title} — GitHub`} title="GitHub" className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border transition hover:border-accent/60 text-ink ${subtlePill}`}>
+                        <BrandIcon name="github" className="w-4 h-4"/>
+                      </a>)}
                   </div>
+                </div>
 
-                  {/* Category & Title */}
+                <CardTrigger {...(hasScreens ? { type: 'button', onClick: openProject } : {})} className="text-start flex-1 flex flex-col justify-between gap-4">
                   <div className="space-y-1.5">
-                    <span className={`font-mono text-[11px] font-bold uppercase ${accentText}`}>
+                    <span className={`font-mono text-xs font-bold uppercase ${accentText}`}>
                       {isAr ? project.categoryAr : project.categoryEn}
                     </span>
-                    <h3 className="text-xl font-extrabold tracking-tight group-hover:text-violet-500 transition-colors">
-                      {isAr ? project.titleAr : project.titleEn}
+                    <h3 className="text-xl font-extrabold tracking-tight group-hover:text-accent-text transition-colors">
+                      {title}
                     </h3>
-                    <p className={`text-xs sm:text-sm leading-relaxed line-clamp-3 ${mutedText}`}>
+                    <p className={`text-sm leading-relaxed line-clamp-3 ${mutedText}`}>
                       {isAr ? project.summaryAr : project.summaryEn}
                     </p>
                   </div>
-                </div>
 
-                {/* Tech Stack Chips & Inspect Prompt */}
-                <div className="space-y-4 pt-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {project.stack.slice(0, 5).map((tech) => (<span key={tech} className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono ${subtlePill}`}>
-                        {tech}
-                      </span>))}
-                  </div>
+                  <div className="space-y-3 pt-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {project.stack.slice(0, 5).map((tech) => (<span key={tech} className={`px-2.5 py-1 rounded-lg border text-xs font-mono ${subtlePill}`}>
+                          {tech}
+                        </span>))}
+                    </div>
 
-                  <div className="pt-3 border-t border-zinc-500/15 flex items-center justify-between text-xs font-bold">
-                    <span className={accentSubText}>
-                      {isAr
-                ? `معاينة الواجهات والمعمارية (${project.screens?.length || 0})`
-                : `Inspect Architecture & Screens (${project.screens?.length || 0})`}
-                    </span>
-                    <ArrowUpRight className={`w-4 h-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${accentText}`}/>
+                    <div className="pt-3 border-t border-line flex items-center justify-between gap-2 text-sm font-bold">
+                      {hasScreens ? (<>
+                          <span className={accentSubText}>
+                            {isAr
+                        ? `معاينة الواجهات والمعمارية (${project.screens.length})`
+                        : `Inspect Architecture & Screens (${project.screens.length})`}
+                          </span>
+                          <ArrowUpRight className={`w-4 h-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${accentText}`}/>
+                        </>) : (
+                    /* TODO: AQAR status — the CMS currently has 0 screens. Confirm whether the app is shipped and add real screenshots/copy. */
+                    <span className={`text-xs font-semibold ${mutedText}`}>
+                          {isAr ? 'لا توجد واجهات مرفوعة بعد' : 'No screenshots uploaded yet'}
+                        </span>)}
+                    </div>
                   </div>
-                </div>
-              </article>))}
+                </CardTrigger>
+              </article>);
+        })}
           </div>
         </section>
 
         {/* ====================================================================
             LAYER 3: DATA LAYER (METRICS, EXPERIENCE TIMELINE & EDUCATION)
         ==================================================================== */}
-        <section id="data-layer" className="border-t border-zinc-500/15 py-16 sm:py-24 max-w-6xl mx-auto px-4 sm:px-6 space-y-14">
+        <section id="data-layer" className="border-t border-line py-16 sm:py-24 max-w-6xl mx-auto px-4 sm:px-6 space-y-14">
           {/* Section Header */}
           <div className="space-y-2">
             <span className={`font-mono text-xs font-bold uppercase tracking-widest ${accentText}`}>
               {isAr ? '03 // طبقة البيانات والخبرات (Data Layer)' : '03 // DATA LAYER · IMPACT & TRACK RECORD'}
             </span>
-            <h2 className="text-2xl sm:text-4xl font-black tracking-tight">
-              {isAr ? 'أرقام موثقة ومسيرة هندسية' : 'Verified Impact, Experience & Credentials'}
+            <h2 className="text-2xl sm:text-4xl font-black tracking-tight text-balance">
+              {isAr ? 'الأثر والخبرات والشهادات' : 'Impact, Experience & Credentials'}
             </h2>
           </div>
 
-          {/* Quantified Production Metrics */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
-            {data.metrics.map((metric) => (<div key={metric.id} className={`rounded-2xl sm:rounded-3xl border p-6 space-y-2 ${cardSurface}`}>
-                <div className={`text-3xl sm:text-4xl font-black tracking-tight ${accentText}`}>
+          {/* Quantified Production Metrics — compact 3-up on mobile when there are 3 */}
+          <div className={`grid ${data.metrics.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-3'} gap-2 sm:gap-6`}>
+            {data.metrics.map((metric) => (<div key={metric.id} className={`rounded-2xl sm:rounded-3xl border p-3 sm:p-6 space-y-1 sm:space-y-2 ${cardSurface}`}>
+                <div className={`text-xl sm:text-4xl font-black tracking-tight ${accentText}`}>
                   {metric.value}
                 </div>
-                <div className="text-sm sm:text-base font-extrabold">
+                <div className="text-xs sm:text-base font-extrabold leading-snug">
                   {isAr ? metric.labelAr : metric.labelEn}
                 </div>
-                <p className={`text-xs leading-relaxed ${mutedText}`}>
+                <p className={`hidden sm:block text-xs leading-relaxed ${mutedText}`}>
                   {isAr ? metric.subAr : metric.subEn}
                 </p>
               </div>))}
@@ -1426,14 +1598,14 @@ export default function App() {
                       <span className={`font-mono text-xs font-bold ${accentText}`}>
                         {isAr ? exp.periodAr : exp.periodEn}
                       </span>
-                      <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${subtlePill}`}>
+                      <span className={`px-2.5 py-0.5 rounded-full border text-xs font-semibold ${subtlePill}`}>
                         {exp.org}
                       </span>
                     </div>
                     <h4 className="text-base font-extrabold">
                       {isAr ? exp.roleAr : exp.roleEn}
                     </h4>
-                    <p className={`text-xs sm:text-sm leading-relaxed ${mutedText}`}>
+                    <p className={`text-sm leading-relaxed ${mutedText}`}>
                       {isAr ? exp.descAr : exp.descEn}
                     </p>
                   </div>))}
@@ -1455,14 +1627,14 @@ export default function App() {
                       <span className={`font-mono text-xs font-bold ${accentText}`}>
                         {isAr ? edu.periodAr : edu.periodEn}
                       </span>
-                      <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-semibold ${subtlePill}`}>
+                      <span className={`px-2.5 py-0.5 rounded-full border text-xs font-semibold ${subtlePill}`}>
                         {isAr ? edu.institutionAr : edu.institutionEn}
                       </span>
                     </div>
                     <h4 className="text-base font-extrabold">
                       {isAr ? edu.degreeAr : edu.degreeEn}
                     </h4>
-                    <p className={`text-xs sm:text-sm leading-relaxed ${mutedText}`}>
+                    <p className={`text-sm leading-relaxed ${mutedText}`}>
                       {isAr ? edu.noteAr : edu.noteEn}
                     </p>
                   </div>))}
@@ -1480,35 +1652,32 @@ export default function App() {
               <span className={`font-mono text-xs font-bold uppercase tracking-widest ${accentText}`}>
                 {isAr ? 'ابدأ مشروعك القادم' : 'START A CONVERSATION'}
               </span>
-              <h2 className="text-2xl sm:text-3xl font-black tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-balance">
                 {isAr
             ? 'جاهز لتحويل فكرتك إلى تطبيق إنتاجي؟'
             : 'Ready to Ship Your Next Production App?'}
               </h2>
-              <p className={`text-xs sm:text-sm ${mutedText}`}>
+              <p className={`text-sm ${mutedText}`}>
                 {isAr
             ? 'شاركني تفاصيل مشروعك أو فرصة العمل وسأتواصل معك مباشرة عبر البريد الإلكتروني أو واتساب.'
             : "Have a product idea or an engineering role in mind? Drop a brief below and let's ship something great."}
               </p>
             </div>
 
-            <form onSubmit={(e) => {
-            e.preventDefault();
-            handleSendEmail();
-        }} className="space-y-4">
+            <form onSubmit={handleBriefSubmit} noValidate className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5">
+                  <label htmlFor="brief-name" className="block text-sm font-semibold mb-1.5">
                     {isAr ? 'الاسم أو الشركة' : 'Your Name or Company'}
                   </label>
-                  <input type="text" value={briefForm.name} onChange={(e) => setBriefForm({ ...briefForm, name: e.target.value })} placeholder={isAr ? 'مثال: أحمد — شركة تقنية' : 'e.g. Sarah · Tech Recruiter'} className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none focus:border-violet-500 ${selectSurface}`}/>
+                  <input id="brief-name" name="name" type="text" autoComplete="name" inputMode="text" value={briefForm.name} onChange={(e) => setBriefForm({ ...briefForm, name: e.target.value })} placeholder={isAr ? 'مثال: أحمد — شركة تقنية' : 'e.g. Sarah · Tech Recruiter'} aria-invalid={formStatus === 'error' && !briefForm.name.trim()} aria-describedby={formError ? 'brief-error' : undefined} className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border text-base focus:border-accent focus:ring-2 focus:ring-accent/25 ${selectSurface}`}/>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5">
+                  <label htmlFor="brief-scope" className="block text-sm font-semibold mb-1.5">
                     {isAr ? 'نوع التعاون / المشروع' : 'Project or Role Scope'}
                   </label>
-                  <select value={briefForm.scope} onChange={(e) => setBriefForm({ ...briefForm, scope: e.target.value })} style={{ colorScheme: theme }} className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none focus:border-violet-500 ${selectSurface}`}>
+                  <select id="brief-scope" name="scope" value={briefForm.scope} onChange={(e) => setBriefForm({ ...briefForm, scope: e.target.value })} className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border text-base focus:border-accent focus:ring-2 focus:ring-accent/25 ${selectSurface}`}>
                     <option value="Mobile App (Flutter iOS & Android)">
                       {isAr ? 'تطبيق موبايل (Flutter iOS & Android)' : 'Mobile App (Flutter iOS & Android)'}
                     </option>
@@ -1523,25 +1692,39 @@ export default function App() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold mb-1.5">
+                <label htmlFor="brief-details" className="block text-sm font-semibold mb-1.5">
                   {isAr ? 'تفاصيل مختصرة' : 'Project or Role Details'}
                 </label>
-                <textarea rows={3} value={briefForm.details} onChange={(e) => setBriefForm({ ...briefForm, details: e.target.value })} placeholder={isAr
+                <textarea id="brief-details" name="details" rows={3} autoComplete="off" value={briefForm.details} onChange={(e) => setBriefForm({ ...briefForm, details: e.target.value })} placeholder={isAr
             ? 'شاركني باختصار فكرة التطبيق أو متطلبات الفريق الهندسي...'
-            : 'Briefly describe your app goals, timeline, or engineering team...'} className={`w-full px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm outline-none focus:border-violet-500 ${selectSurface}`}/>
+            : 'Briefly describe your app goals, timeline, or engineering team...'} aria-invalid={formStatus === 'error' && briefForm.details.trim().length < 10} aria-describedby={formError ? 'brief-error' : undefined} className={`w-full min-h-[120px] px-3.5 py-2.5 rounded-xl border text-base focus:border-accent focus:ring-2 focus:ring-accent/25 ${selectSurface}`}/>
               </div>
 
+              {formStatus === 'error' && formError && (<p id="brief-error" role="alert" className="text-sm font-semibold text-danger">
+                  {formError}
+                </p>)}
+
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1">
-                <button type="submit" className="min-h-[46px] flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs sm:text-sm font-bold transition shadow-lg shadow-violet-600/25 cursor-pointer">
-                  <Mail className="w-4 h-4"/>
-                  <span>{isAr ? 'إرسال عبر البريد الإلكتروني' : 'Send via Email'}</span>
+                <button type="submit" disabled={formStatus === 'sending'} className="min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-bold transition shadow-lg shadow-accent/25 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed">
+                  {formStatus === 'sending' ? <Loader2 className="w-4 h-4 animate-spin"/> : <Mail className="w-4 h-4"/>}
+                  <span>{formStatus === 'sending'
+                ? (isAr ? 'جارٍ الإرسال…' : 'Sending…')
+                : (isAr ? 'إرسال عبر البريد الإلكتروني' : 'Send via Email')}</span>
                 </button>
 
-                <button type="button" onClick={handleSendWhatsApp} className={`min-h-[46px] flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border text-xs sm:text-sm font-bold transition cursor-pointer ${subtlePill} hover:border-emerald-500/60 hover:text-emerald-400`}>
-                  <BrandIcon name="whatsapp" className="w-4 h-4 text-emerald-500"/>
+                <button type="button" onClick={handleSendWhatsApp} className="min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-success-border text-success-text text-sm font-bold transition cursor-pointer hover:bg-success/10">
+                  <BrandIcon name="whatsapp" className="w-4 h-4"/>
                   <span>{isAr ? 'تواصل سريع عبر واتساب' : 'Quick Chat on WhatsApp'}</span>
                 </button>
               </div>
+
+              <p aria-live="polite" className={`min-h-[1.25rem] text-sm ${formStatus === 'success' ? 'text-success-text' : mutedText}`}>
+                {formStatus === 'sending'
+                ? (isAr ? 'جارٍ فتح تطبيق البريد…' : 'Opening your email app…')
+                : formStatus === 'success'
+                    ? (isAr ? 'تم فتح مسودة البريد. لو لم يفتح، استخدم زر نسخ الإيميل.' : 'Email draft opened. If nothing happened, use Copy Email.')
+                    : ''}
+              </p>
             </form>
           </div>
         </section>
@@ -1550,64 +1733,47 @@ export default function App() {
       {/* ====================================================================
             STRUCTURED 3-COLUMN SPLIT FOOTER (UX-OPTIMIZED CLOSURE)
         ==================================================================== */}
-      <footer className="border-t border-zinc-500/15 pb-20 md:pb-8 pt-8">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col md:flex-row items-center justify-between gap-6">
+      <footer className="border-t border-line pt-8 pb-[calc(var(--bottom-nav-h)+env(safe-area-inset-bottom)+1.5rem)] md:pb-8">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col md:flex-row flex-wrap items-center justify-between gap-6">
           {/* Column 1 (Start): Brand Identity + Single-Line Signature */}
           <div className="flex flex-col items-center md:items-start gap-1.5 text-center md:text-start">
-            <a href="#ui-layer" className="font-mono font-extrabold text-sm tracking-tight flex items-center gap-1">
+            <a href="#ui-layer" className="min-h-[44px] font-mono font-extrabold text-sm tracking-tight inline-flex items-center gap-1">
               <span className={accentText}>&lt;</span>
               <span>{data.profile.siteTitle || 'YoussefHagag.dev'}</span>
               <span className={accentText}>/&gt;</span>
             </a>
-            <p className={`text-[10px] sm:text-xs font-mono whitespace-nowrap ${mutedText}`}>
-              © 2026 Youssef Ali Hagag <span className={accentText}>·</span>{' '}
+            <p className={`text-xs font-mono whitespace-nowrap ${mutedText}`}>
+              © 2026 {isAr ? data.profile.nameAr : data.profile.nameEn} <span className={accentText}>·</span>{' '}
               <span className="font-semibold">Code. Ship. Scale.</span>
             </p>
           </div>
 
           {/* Column 2 (Center): Zero-Friction Recruiter Quick Actions */}
           <div className="flex items-center gap-2.5">
-            <button type="button" onClick={() => {
-            const textArea = document.createElement('textarea');
-            textArea.value = data.profile.links.email;
-            document.body.appendChild(textArea);
-            textArea.select();
-            document.execCommand('copy');
-            document.body.removeChild(textArea);
-            triggerToast(isAr
-                ? `تم نسخ الإيميل: ${data.profile.links.email}`
-                : `Copied: ${data.profile.links.email}`);
-        }} className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${subtlePill} hover:border-violet-500/50`}>
-              <Copy className="w-3.5 h-3.5 text-violet-500"/>
-              <span>{isAr ? 'نسخ الإيميل' : 'Copy Email'}</span>
+            <button type="button" onClick={copyEmail} aria-label={copiedEmail ? (isAr ? 'تم نسخ الإيميل' : 'Email copied') : (isAr ? 'نسخ الإيميل' : 'Copy Email')} className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${subtlePill} hover:border-accent/50`}>
+              {copiedEmail ? <Check className="w-4 h-4 text-success"/> : <Copy className="w-4 h-4 text-accent-text"/>}
+              <span>{copiedEmail ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ الإيميل' : 'Copy Email')}</span>
             </button>
 
-            <a href={data.profile.links.cvUrl} download={data.profile.links.cvFileName || 'Youssef_Ali_Hagag_CV.pdf'} onClick={(e) => {
-            if (data.profile.links.cvUrl === '#cv-download') {
-                e.preventDefault();
-                triggerToast(isAr
-                    ? 'ارفع ملف الـ CV من قائمة coffee ☕ فوق لحفظه هنا'
-                    : 'Upload your CV PDF from the coffee ☕ menu above');
-            }
-        }} className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${subtlePill} hover:border-violet-500/50`}>
-              <FileDown className="w-3.5 h-3.5 text-violet-500"/>
+            <a href={cvHref} download={cvFileName} className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${subtlePill} hover:border-accent/50`}>
+              <FileDown className="w-4 h-4 text-accent-text"/>
               <span>{isAr ? 'تحميل CV' : 'Download CV'}</span>
             </a>
           </div>
 
           {/* Column 3 (End): Social Profiles + Back to Top */}
           <div className="flex items-center gap-2">
-            <a href={data.profile.links.github} target="_blank" rel="noopener noreferrer" aria-label="GitHub" className={`min-h-[40px] min-w-[40px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border text-xs font-semibold transition ${subtlePill} hover:border-violet-500/50`}>
+            <a href={data.profile.links.github} target="_blank" rel="noopener noreferrer" aria-label="GitHub" className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border text-xs font-semibold transition ${subtlePill} hover:border-accent/50`}>
               <BrandIcon name="github" className="w-4 h-4"/>
               <span className="hidden sm:inline">GitHub</span>
             </a>
 
-            <a href={data.profile.links.linkedin} target="_blank" rel="noopener noreferrer" aria-label="LinkedIn" className={`min-h-[40px] min-w-[40px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border text-xs font-semibold transition ${subtlePill} hover:border-violet-500/50`}>
+            <a href={data.profile.links.linkedin} target="_blank" rel="noopener noreferrer" aria-label="LinkedIn" className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border text-xs font-semibold transition ${subtlePill} hover:border-accent/50`}>
               <BrandIcon name="linkedin" className="w-4 h-4"/>
               <span className="hidden sm:inline">LinkedIn</span>
             </a>
 
-            <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="Back to top" className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl bg-violet-600 hover:bg-violet-500 text-white transition cursor-pointer shadow-sm">
+            <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} aria-label="Back to top" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-accent hover:bg-accent-hover text-white transition cursor-pointer shadow-sm">
               <ArrowUp className="w-4 h-4"/>
             </button>
           </div>
@@ -1617,71 +1783,75 @@ export default function App() {
       {/* ====================================================================
             MOBILE QUICK-NAVIGATION DOCK
         ==================================================================== */}
-      <nav aria-label="Mobile Quick Navigation" className={`md:hidden fixed bottom-3 inset-x-4 z-40 rounded-2xl border backdrop-blur-xl px-2 py-1.5 flex items-center justify-around shadow-xl ${isDark ? 'bg-[#121216]/90 border-white/15' : 'bg-white/95 border-zinc-200'}`}>
+      <nav aria-label="Mobile Quick Navigation" className={`md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-line bg-surface/95 backdrop-blur-xl px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] flex items-stretch justify-around shadow-2xl transition-transform duration-200 ${keyboardOpen ? 'translate-y-full opacity-0 pointer-events-none' : ''}`}>
         {[
-            { href: '#ui-layer', labelEn: 'UI', labelAr: 'الواجهة' },
-            { href: '#domain-layer', labelEn: 'Domain', labelAr: 'المشاريع' },
-            { href: '#data-layer', labelEn: 'Data', labelAr: 'الخبرات' },
-            { href: '#contact-layer', labelEn: 'Hire Me', labelAr: 'تواصل' },
-        ].map((navItem) => (<a key={navItem.href} href={navItem.href} className="min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center hover:bg-violet-500/15 hover:text-violet-500 transition">
-            {isAr ? navItem.labelAr : navItem.labelEn}
-          </a>))}
+            { href: '#ui-layer', id: 'ui-layer', labelEn: 'UI', labelAr: 'الواجهة', Icon: Layers },
+            { href: '#domain-layer', id: 'domain-layer', labelEn: 'Domain', labelAr: 'المشاريع', Icon: Boxes },
+            { href: '#data-layer', id: 'data-layer', labelEn: 'Data', labelAr: 'الخبرات', Icon: Database },
+            { href: '#contact-layer', id: 'contact-layer', labelEn: 'Hire Me', labelAr: 'تواصل', Icon: Mail },
+        ].map(({ href, id, labelEn, labelAr, Icon }) => {
+            const active = activeSection === id;
+            return (<a key={href} href={href} aria-current={active ? 'location' : undefined} className={`flex-1 min-h-[48px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-bold transition ${active ? 'text-accent-text bg-accent/10' : 'text-muted hover:text-accent-text hover:bg-accent/10'}`}>
+                <Icon className="w-4 h-4"/>
+                <span>{isAr ? labelAr : labelEn}</span>
+              </a>);
+        })}
       </nav>
 
       {/* ====================================================================
             PROJECT ARCHITECTURE & LABELED SCREENS MODAL
         ==================================================================== */}
-      {selectedProject && (<div onClick={() => setSelectedProject(null)} className="fixed inset-0 z-[90] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-4xl rounded-3xl border overflow-hidden shadow-2xl my-auto ${isDark ? 'bg-[#121216] border-white/15 text-zinc-100' : 'bg-white border-zinc-200 text-zinc-900'}`}>
+      {selectedProject && (<div onClick={() => setSelectedProject(null)} className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+          <div ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="project-modal-title" onClick={(e) => e.stopPropagation()} className="w-full max-w-4xl rounded-3xl border border-line bg-surface text-ink overflow-hidden shadow-2xl my-auto">
             {/* Modal Header */}
-            <div className="px-5 py-4 border-b border-zinc-500/15 flex items-center justify-between gap-3">
+            <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-line flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <img src={selectedProject.iconUrl} alt="" className="w-11 h-11 rounded-2xl object-cover shrink-0"/>
                 <div className="truncate">
-                  <span className={`font-mono text-[11px] font-bold uppercase ${accentText}`}>
+                  <span className={`font-mono text-xs font-bold uppercase ${accentText}`}>
                     {isAr ? selectedProject.categoryAr : selectedProject.categoryEn}
                   </span>
-                  <h3 className="text-lg sm:text-xl font-black truncate">
+                  <h3 id="project-modal-title" className="text-lg sm:text-xl font-black truncate">
                     {isAr ? selectedProject.titleAr : selectedProject.titleEn}
                   </h3>
                 </div>
               </div>
-              <button type="button" onClick={() => setSelectedProject(null)} className={`p-2 rounded-xl border cursor-pointer ${subtlePill}`}>
-                <X className="w-4 h-4"/>
+              <button type="button" onClick={() => setSelectedProject(null)} aria-label={isAr ? 'إغلاق تفاصيل المشروع' : 'Close project details'} className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border cursor-pointer ${subtlePill}`}>
+                <X className="w-5 h-5"/>
               </button>
             </div>
 
             {/* Modal Body */}
-            <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 max-h-[80vh] overflow-y-auto">
+            <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 max-h-[80dvh] overflow-y-auto">
               {/* Left: Labeled App Screenshots Viewer */}
-              <div className="lg:col-span-5 flex flex-col items-center justify-between gap-3">
+              <div onTouchStart={handleScreenTouchStart} onTouchEnd={handleScreenTouchEnd} className="lg:col-span-5 flex flex-col items-center gap-3 lg:sticky lg:top-0 self-start">
                 {selectedProject.screens && selectedProject.screens.length > 0 ? (<>
-                    <div className="relative w-full max-w-[260px] mx-auto">
-                      <img src={selectedProject.screens[activeScreenIdx]?.url} alt={selectedProject.screens[activeScreenIdx]?.label} className="w-full h-auto rounded-3xl border border-white/10 shadow-xl"/>
+                    <div className="relative w-full max-w-[260px] mx-auto flex items-center justify-center">
+                      <img src={selectedProject.screens[activeScreenIdx]?.url} alt={selectedProject.screens[activeScreenIdx]?.label} className="w-full h-auto max-h-[70dvh] object-contain rounded-3xl border border-line shadow-xl"/>
                     </div>
                     <div className="text-center space-y-2 w-full">
                       <p className={`text-xs font-mono font-semibold ${accentSubText}`}>
                         {selectedProject.screens[activeScreenIdx]?.label}
                       </p>
                       {selectedProject.screens.length > 1 && (<div className="flex items-center justify-center gap-2">
-                          <button type="button" onClick={() => setActiveScreenIdx((prev) => prev === 0 ? selectedProject.screens.length - 1 : prev - 1)} className={`p-2 rounded-xl border cursor-pointer ${subtlePill}`}>
+                          <button type="button" aria-label={isAr ? 'الواجهة السابقة' : 'Previous screen'} onClick={() => setActiveScreenIdx((prev) => prev === 0 ? selectedProject.screens.length - 1 : prev - 1)} className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border cursor-pointer ${subtlePill}`}>
                             <ChevronLeft className="w-4 h-4 rtl:rotate-180"/>
                           </button>
-                          <span className="text-xs font-mono">
+                          <span className="text-xs font-mono" aria-live="polite">
                             {activeScreenIdx + 1} / {selectedProject.screens.length}
                           </span>
-                          <button type="button" onClick={() => setActiveScreenIdx((prev) => prev === selectedProject.screens.length - 1 ? 0 : prev + 1)} className={`p-2 rounded-xl border cursor-pointer ${subtlePill}`}>
+                          <button type="button" aria-label={isAr ? 'الواجهة التالية' : 'Next screen'} onClick={() => setActiveScreenIdx((prev) => prev === selectedProject.screens.length - 1 ? 0 : prev + 1)} className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border cursor-pointer ${subtlePill}`}>
                             <ChevronRight className="w-4 h-4 rtl:rotate-180"/>
                           </button>
                         </div>)}
                     </div>
-                  </>) : (<div className={`w-full h-64 rounded-2xl border flex items-center justify-center text-xs ${subtlePill}`}>
+                  </>) : (<div className={`w-full h-64 rounded-2xl border flex items-center justify-center text-sm ${subtlePill}`}>
                     {isAr ? 'لا توجد واجهات مرفوعة بعد' : 'No screenshots uploaded yet'}
                   </div>)}
               </div>
 
               {/* Right: Architectural Case Study & Store Links */}
-              <div className="lg:col-span-7 space-y-5 text-xs sm:text-sm">
+              <div className="lg:col-span-7 space-y-5 text-sm">
                 <div className="space-y-2">
                   <h4 className={`font-mono text-xs font-bold uppercase ${accentText}`}>
                     {isAr ? 'المشكلة والحل الهندسي' : 'Problem & Engineering Solution'}
@@ -1689,7 +1859,7 @@ export default function App() {
                   <p className={`leading-relaxed ${mutedText}`}>
                     {isAr ? selectedProject.problemAr : selectedProject.problemEn}
                   </p>
-                  <p className="leading-relaxed font-medium">
+                  <p className="leading-relaxed">
                     {isAr ? selectedProject.solutionAr : selectedProject.solutionEn}
                   </p>
                 </div>
@@ -1702,7 +1872,7 @@ export default function App() {
                     {(isAr
                 ? selectedProject.architectureHighlightsAr
                 : selectedProject.architectureHighlightsEn).map((bullet, idx) => (<li key={idx} className="flex items-start gap-2">
-                        <span className="mt-1 w-1.5 h-1.5 rounded-full bg-violet-500 shrink-0"/>
+                        <span className="mt-1 w-1.5 h-1.5 rounded-full bg-accent shrink-0"/>
                         <span className={mutedText}>{bullet}</span>
                       </li>))}
                   </ul>
@@ -1715,17 +1885,17 @@ export default function App() {
                     </span>))}
                 </div>
 
-                {/* Live Store & Repository Buttons */}
-                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-zinc-500/15">
-                  {selectedProject.links.googlePlay && (<a href={selectedProject.links.googlePlay} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition">
+                {/* Live Store & Repository Buttons — one consistent violet style */}
+                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-line">
+                  {selectedProject.links.googlePlay && (<a href={selectedProject.links.googlePlay} target="_blank" rel="noopener noreferrer" className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-bold transition">
                       <BrandIcon name="googleplay" className="w-4 h-4"/>
                       <span>Google Play</span>
                     </a>)}
-                  {selectedProject.links.appStore && (<a href={selectedProject.links.appStore} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition">
+                  {selectedProject.links.appStore && (<a href={selectedProject.links.appStore} target="_blank" rel="noopener noreferrer" className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-bold transition">
                       <BrandIcon name="appstore" className="w-4 h-4"/>
                       <span>App Store</span>
                     </a>)}
-                  {selectedProject.links.github && (<a href={selectedProject.links.github} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-bold transition ${subtlePill}`}>
+                  {selectedProject.links.github && (<a href={selectedProject.links.github} target="_blank" rel="noopener noreferrer" className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-bold transition ${subtlePill}`}>
                       <BrandIcon name="github" className="w-4 h-4"/>
                       <span>GitHub Source</span>
                     </a>)}
@@ -1739,31 +1909,29 @@ export default function App() {
             SECRET ADMIN PIN GATE MODAL (Developer Coffee Meme + SHA-256 Protected)
         ==================================================================== */}
       {showPinGate && (<div onClick={() => setShowPinGate(false)} dir={isAr ? 'rtl' : 'ltr'} className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <form onClick={(e) => e.stopPropagation()} onSubmit={handlePinSubmit} className={`w-full max-w-sm rounded-3xl border p-6 space-y-4 shadow-2xl ${isDark ? 'bg-[#121216] border-white/15 text-zinc-100' : 'bg-white border-zinc-200 text-zinc-900'}`}>
+          <form role="dialog" aria-modal="true" aria-labelledby="coffee-gate-title" onClick={(e) => e.stopPropagation()} onSubmit={handlePinSubmit} className="w-full max-w-sm rounded-3xl border border-line bg-surface text-ink p-6 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="p-2.5 rounded-2xl bg-violet-600/15 text-violet-400 text-lg leading-none">
+                <div className="p-2.5 rounded-2xl bg-accent/15 text-accent-text text-lg leading-none">
                   ☕
                 </div>
                 <div>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-violet-400">
+                  <span className="text-xs font-mono uppercase tracking-wider text-accent-text">
                     {isAr ? 'HTTP 418 · أنا إبريق شاي ☕' : "HTTP 418 · I'm a Teapot"}
                   </span>
-                  <h3 className="text-sm font-extrabold">
+                  <h3 id="coffee-gate-title" className="text-sm font-extrabold">
                     {isAr ? 'ركن القهوة الخاص بيوسف' : "Youssef's Private Espresso Bar"}
                   </h3>
                 </div>
               </div>
-              <button type="button" onClick={() => setShowPinGate(false)} className={`p-1.5 rounded-lg border cursor-pointer ${subtlePill}`}>
+              <button type="button" onClick={() => setShowPinGate(false)} aria-label={isAr ? 'إغلاق نافذة القهوة' : 'Close coffee gate'} className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg border cursor-pointer ${subtlePill}`}>
                 <X className="w-4 h-4"/>
               </button>
             </div>
 
-            <div className={`p-3.5 rounded-2xl border text-xs leading-relaxed ${isAr ? 'font-sans' : 'font-mono'} ${isDark
-                ? 'bg-black/40 border-white/10 text-zinc-300'
-                : 'bg-zinc-100 border-zinc-200 text-zinc-700'}`}>
+            <div className={`p-3.5 rounded-2xl border border-line bg-surface-2 text-sm leading-relaxed ${isAr ? 'font-sans' : 'font-mono'}`}>
               {isAr ? (<>
-                  <span dir="ltr" className="font-mono text-violet-400 block mb-1">
+                  <span dir="ltr" className="font-mono text-accent-text block mb-1">
                     {'// TODO: ممنوع دخول الـ HR الفضوليين والهاكرز.'}
                   </span>
                   <span>
@@ -1777,7 +1945,10 @@ export default function App() {
             </div>
 
             <div>
-              <input type="password" autoFocus autoComplete="off" value={pinInput} onChange={(e) => {
+              <label htmlFor="coffee-pin" className="sr-only">
+                {isAr ? 'رمز القهوة السري' : 'Secret coffee PIN'}
+              </label>
+              <input id="coffee-pin" type="password" autoFocus autoComplete="off" value={pinInput} onChange={(e) => {
                 setPinInput(e.target.value);
                 setPinError(false);
             }} placeholder={lockoutSecondsLeft > 0
@@ -1786,12 +1957,12 @@ export default function App() {
                     : `Have a break? 🍫 (${lockoutSecondsLeft}s)...`
                 : isAr
                     ? 'اكتب وصفة القهوة السرية...'
-                    : 'Enter secret coffee recipe...'} className={`w-full px-3.5 py-2.5 rounded-xl border text-sm ${isAr ? 'font-sans' : 'font-mono'} outline-none focus:border-violet-500 ${selectSurface}`}/>
-              {lockoutSecondsLeft > 0 ? (<p className={`text-xs text-amber-400 mt-1.5 ${isAr ? 'font-sans' : 'font-mono'}`}>
+                    : 'Enter secret coffee recipe...'} aria-invalid={pinError} aria-describedby={pinError || lockoutSecondsLeft > 0 ? 'coffee-pin-hint' : undefined} className={`w-full min-h-[48px] px-3.5 py-2.5 rounded-xl border text-base ${isAr ? 'font-sans' : 'font-mono'} focus:border-accent focus:ring-2 focus:ring-accent/25 ${selectSurface}`}/>
+              {lockoutSecondsLeft > 0 ? (<p id="coffee-pin-hint" role="status" className={`text-xs text-warn mt-1.5 ${isAr ? 'font-sans' : 'font-mono'}`}>
                   {isAr
                     ? `🍫 خدلك بريك؟ استنى ${lockoutSecondsLeft} ثانية (أو اكتب كود الأمان).`
                     : `🍫 Have a break? Cooldown ${lockoutSecondsLeft}s (or enter break code).`}
-                </p>) : (pinError && (<p className="text-xs text-rose-400 mt-1.5">
+                </p>) : (pinError && (<p id="coffee-pin-hint" role="alert" className="text-xs text-danger mt-1.5">
                     {isAr
                     ? '❌ ممنوع الدخول: مفيش قهوة ليك النهاردة!'
                     : '❌ Access Denied: No coffee for you today!'}
@@ -1799,10 +1970,10 @@ export default function App() {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setShowPinGate(false)} className={`px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${subtlePill}`}>
+              <button type="button" onClick={() => setShowPinGate(false)} className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${subtlePill}`}>
                 {isAr ? 'رجوع للموقع' : 'Back to Site'}
               </button>
-              <button type="submit" className="px-5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition cursor-pointer shadow-md shadow-violet-600/20">
+              <button type="submit" className="min-h-[44px] px-5 py-2 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-bold transition cursor-pointer shadow-md shadow-accent/20">
                 {isAr ? 'صب القهوة ☕' : 'Brew Coffee ☕'}
               </button>
             </div>

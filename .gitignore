@@ -4,3 +4,5 @@ dist
 .vinxi
 .env*
 .DS_Store
+
+/audit
