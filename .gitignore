@@ -3,6 +3,7 @@ dist
 .output
 .vinxi
 .env*
+!.env.example
 .DS_Store
 
 /audit

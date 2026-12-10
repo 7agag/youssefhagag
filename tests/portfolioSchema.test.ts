@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   SCREENS_PER_CHUNK,
   assemblePortfolio,
-  buildStoragePath,
   chunkScreens,
   collectEmbeddedMedia,
   countEmbeddedMedia,
@@ -129,6 +128,23 @@ describe('portfolio schema split', () => {
     expect(chunkScreens([], 200)).toEqual([])
   })
 
+  it('fills in screen id and order metadata before chunking', () => {
+    const split = splitPortfolio({
+      projects: [{
+        id: 'p',
+        flows: [{ id: 'f', nameEn: 'F', nameAr: 'F', screens: [
+          { url: 'https://res.cloudinary.com/demo/a.webp', label: 'A' },
+          { url: 'https://res.cloudinary.com/demo/b.webp', label: 'B' },
+        ] }],
+      }],
+    })
+
+    const screens = split.screenDocs[0].data.screens
+    expect(screens.map((screen: any) => screen.order)).toEqual([0, 1])
+    expect(screens[0].id).toBe('f_screen_0')
+    expect(screens[1].id).toBe('f_screen_1')
+  })
+
   it('preserves unknown site-level sections instead of dropping them', () => {
     const split = splitPortfolio({
       profile: { nameEn: 'Youssef' },
@@ -206,6 +222,25 @@ describe('portfolio schema assemble', () => {
   it('returns null when there is no site document', () => {
     expect(assemblePortfolio(null, [], [], [])).toBeNull()
   })
+
+  it('restores screens in their stored order', () => {
+    const assembled = assemblePortfolio(
+      { schemaVersion: 2, content: {}, projectOrder: ['p'] },
+      [{ id: 'p', order: 0, payload: { titleEn: 'P' }, flowOrder: ['f'] }],
+      [{ projectId: 'p', id: 'f', nameEn: 'F', nameAr: 'F', order: 0 }],
+      [{
+        projectId: 'p',
+        flowId: 'f',
+        chunkIndex: 0,
+        screens: [
+          { id: 's2', url: 'https://res.cloudinary.com/demo/2.webp', order: 1 },
+          { id: 's1', url: 'https://res.cloudinary.com/demo/1.webp', order: 0 },
+        ],
+      }],
+    )
+
+    expect(assembled?.projects?.[0].flows?.[0].screens?.map((screen) => screen.id)).toEqual(['s1', 's2'])
+  })
 })
 
 describe('embedded media detection', () => {
@@ -239,8 +274,27 @@ describe('embedded media detection', () => {
     ])
   })
 
-  it('builds a sanitized, unique storage path', () => {
-    const path = buildStoragePath('youssef app', ['projects', 'my project', 'screens'], 'Screen 1', 'webp')
-    expect(path).toMatch(/^portfolio\/youssef-app\/projects\/my-project\/screens\/Screen-1-\d+-[a-z0-9]+\.webp$/)
+  it('detects base64 project icons so saves never persist them', () => {
+    const data: PortfolioRecord = {
+      projects: [{
+        id: 'juhbuz',
+        iconUrl: 'data:image/webp;base64,AAAA',
+        screens: [{ id: 's1', url: 'https://res.cloudinary.com/demo/s1.webp' }],
+      }],
+    }
+
+    const entries = collectEmbeddedMedia(data)
+    expect(entries).toHaveLength(1)
+    expect(entries[0].path).toBe('projects[0].iconUrl')
+    expect(countEmbeddedMedia(data)).toBe(1)
+  })
+
+  it('ignores hosted Cloudinary URLs', () => {
+    const data: PortfolioRecord = {
+      profile: { portraitUrl: 'https://res.cloudinary.com/demo/portrait.webp' },
+      projects: [{ id: 'p', iconUrl: 'https://res.cloudinary.com/demo/icon.webp' }],
+    }
+
+    expect(countEmbeddedMedia(data)).toBe(0)
   })
 })

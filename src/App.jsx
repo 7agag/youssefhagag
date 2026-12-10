@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { FileDown, Languages, Sun, Moon, ArrowUpRight, Sparkles, Zap, Blocks, Mail, X, Plus, Trash2, Edit3, Upload, Check, Copy, ShieldCheck, Terminal, Layers, Award, ChevronLeft, ChevronRight, RotateCcw, Lock, Cloud, CloudOff, ArrowUp, ArrowDown, FileText, GraduationCap, Boxes, Database, Loader2 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
-import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, doc, setDoc, onSnapshot, collection, getDocs, writeBatch } from 'firebase/firestore';
 import {
     getProjectFlows,
@@ -14,40 +14,32 @@ import {
 } from './lib/projectMedia';
 import {
     assemblePortfolio,
-    buildStoragePath,
-    countEmbeddedMedia,
+    collectEmbeddedMedia,
     splitPortfolio,
 } from './lib/portfolioSchema';
+import { env } from './lib/env';
 import {
     compressImageToBlob,
-    hasFirebaseMedia,
-    initFirebaseMedia,
-    migrateEmbeddedMediaToStorage,
-    uploadMediaBlob,
-} from './lib/firebaseMedia';
+    getCloudinaryConfigError,
+    isCloudinaryReady,
+    makeUploadFileName,
+    uploadToCloudinary,
+} from './lib/cloudinaryMedia';
 // ============================================================================
-// 1. FIREBASE CONFIGURATION & INITIALIZATION
+// 1. FIREBASE CONFIGURATION & INITIALIZATION (strictly from VITE_* env vars)
 // ============================================================================
-const fallbackFirebaseConfig = {
-    apiKey: 'AIzaSyB1j4aND65wxHB-ugb3jbKCb8C1h_fq1_Y',
-    authDomain: 'youssef-portfolio-cms.firebaseapp.com',
-    projectId: 'youssef-portfolio-cms',
-    storageBucket: 'youssef-portfolio-cms.firebasestorage.app',
-    messagingSenderId: '630215720466',
-    appId: '1:630215720466:web:8dde86fe017e8dd7c522cb',
-};
-const firebaseConfig = typeof __firebase_config !== 'undefined' && __firebase_config
-    ? JSON.parse(__firebase_config)
-    : fallbackFirebaseConfig;
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'youssef-dev-portfolio';
-const firebaseApp = typeof window !== 'undefined'
-    ? getApps().find((app) => app.name === 'youssef-portfolio-cms') ||
-        initializeApp(firebaseConfig, 'youssef-portfolio-cms')
+const firebaseConfig = env.firebase;
+const appId = env.appId;
+const cmsCollectionName = env.cmsCollection;
+const firestoreReady = env.firestoreReady;
+const firebaseApp = typeof window !== 'undefined' && firebaseConfig
+    ? getApps().find((app) => app.name === 'youssef-portfolio') ||
+        initializeApp(firebaseConfig, 'youssef-portfolio')
     : null;
 const auth = firebaseApp ? getAuth(firebaseApp) : null;
-const db = firebaseApp ? getFirestore(firebaseApp) : null;
-if (firebaseApp) {
-    initFirebaseMedia(firebaseApp);
+const db = firebaseApp && firestoreReady ? getFirestore(firebaseApp) : null;
+if (typeof window !== 'undefined' && env.missing.length > 0) {
+    console.error('[portfolio] Missing required environment variables:', env.missing.join(', '));
 }
 // ============================================================================
 // 2. BUILT-IN BRAND ICONS & SVG ASSET GENERATORS
@@ -686,6 +678,10 @@ export default function App() {
     const flowTabsRef = useRef(null);
     const previewButtonRef = useRef(null);
     const lightboxCloseRef = useRef(null);
+    const lightboxScrollRef = useRef(null);
+    const lightboxDragRef = useRef(null);
+    const lightboxDragEndedAtRef = useRef(0);
+    const lightboxPointerDownRef = useRef(null);
     const isAr = locale === 'ar';
     useEffect(() => {
         setLocale(location.pathname.split('/')[1] === 'ar' ? 'ar' : 'en');
@@ -751,6 +747,10 @@ export default function App() {
     const [activeFlowIdx, setActiveFlowIdx] = useState(0);
     const [activeScreenIdx, setActiveScreenIdx] = useState(0);
     const [lightboxOpen, setLightboxOpen] = useState(false);
+    const [lightboxZoom, setLightboxZoom] = useState(false);
+    const [lightboxOrigin, setLightboxOrigin] = useState({ x: 50, y: 50 });
+    const [lightboxPan, setLightboxPan] = useState({ x: 0, y: 0 });
+    const [lightboxDragging, setLightboxDragging] = useState(false);
     // Admin CMS States
     const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
     const [showPinGate, setShowPinGate] = useState(false);
@@ -785,44 +785,58 @@ export default function App() {
         setDraftData(nextData);
         setHasUnsavedChanges(true);
     };
-    // Explicit Save Handler — writes only to Firestore (split documents).
-    // Embedded base64 media is migrated to Firebase Storage before publishing so
-    // no single document can approach the 1 MiB limit.
+    // Assets still stored as base64 anywhere in the draft. Saving is blocked
+    // until each one is re-uploaded to Cloudinary, so no data URL can reach a
+    // Firestore document.
+    const embeddedMediaEntries = useMemo(() => collectEmbeddedMedia(draftData), [draftData]);
+    const describeEmbeddedMedia = (entry) => {
+        const path = String(entry.path || '');
+        const projectMatch = /^projects\[(\d+)\]/.exec(path);
+        const project = projectMatch ? draftData.projects?.[Number(projectMatch[1])] : null;
+        const projectTitle = project
+            ? (isAr ? (project.titleAr || project.titleEn) : (project.titleEn || project.titleAr))
+            : '';
+        const prefix = projectTitle || (projectMatch ? `#${Number(projectMatch[1]) + 1}` : '');
+        if (path.endsWith('.portraitUrl'))
+            return isAr ? 'الصورة الشخصية' : 'Portrait';
+        if (path.endsWith('.cvUrl'))
+            return isAr ? 'ملف السيرة الذاتية (PDF)' : 'CV file (PDF)';
+        if (path.endsWith('.iconUrl'))
+            return isAr ? `أيقونة ${prefix}` : `${prefix} icon`;
+        const screenMatch = /\.screens\[(\d+)\]\.url$/.exec(path);
+        if (screenMatch) {
+            const screenNumber = Number(screenMatch[1]) + 1;
+            return isAr
+                ? `${prefix} — واجهة ${screenNumber}`
+                : `${prefix} — screen ${screenNumber}`;
+        }
+        return path;
+    };
+    // Explicit Save Handler — writes split documents to Firestore only.
+    // Base64 assets are never persisted: the save is blocked until they are
+    // re-uploaded to Cloudinary.
     const handleExplicitSave = async () => {
         if (mediaBusy)
             return;
         if (!db || !user) {
             setCloudStatus('offline');
             triggerToast(isAr
-                ? 'تعذر الحفظ — Firebase غير متصل. تحقق من الاتصال وصلاحيات Firestore.'
-                : 'Cannot save — Firebase is offline. Check your connection and Firestore rules.');
+                ? 'تعذر الحفظ — Firebase غير مهيأ أو غير متصل. تحقق من متغيرات VITE_FIREBASE_* وصلاحيات Firestore.'
+                : 'Cannot save — Firebase is not configured or offline. Check VITE_FIREBASE_* and Firestore rules.');
+            return;
+        }
+        if (embeddedMediaEntries.length > 0) {
+            triggerToast(isAr
+                ? 'لا يمكن الحفظ: توجد أصول مخزنة كـ base64. أعد رفعها إلى Cloudinary أولاً.'
+                : 'Cannot save: base64 assets detected. Re-upload them to Cloudinary first.');
             return;
         }
 
         setCloudStatus('saving');
         try {
-            let nextData = draftData;
-            const embeddedCount = countEmbeddedMedia(nextData);
-
-            if (embeddedCount > 0) {
-                if (!hasFirebaseMedia()) {
-                    throw new Error(isAr ? 'Firebase Storage غير مهيأ' : 'Firebase Storage is not configured');
-                }
-                setMediaBusy(true);
-                triggerToast(isAr
-                    ? `جاري رفع ${embeddedCount} صورة مدمجة إلى Storage...`
-                    : `Migrating ${embeddedCount} embedded image(s) to Storage...`);
-                nextData = await migrateEmbeddedMediaToStorage(nextData, appId, (done, total) => {
-                    if (done === total || done % 5 === 0) {
-                        triggerToast(isAr ? `ترحيل الصور ${done}/${total}...` : `Migrating media ${done}/${total}...`);
-                    }
-                });
-                setDraftData(nextData);
-                setMediaBusy(false);
-            }
-
+            const nextData = draftData;
             const { main, projectDocs, flowDocs, screenDocs } = splitPortfolio(nextData);
-            const cmsCollection = collection(db, 'artifacts', appId, 'public', 'data', 'portfolio_cms');
+            const cmsCollection = collection(db, 'artifacts', appId, 'public', 'data', cmsCollectionName);
             const mainRef = doc(cmsCollection, 'main');
             const splitDocs = [...projectDocs, ...flowDocs, ...screenDocs];
             const stamp = Date.now();
@@ -909,15 +923,10 @@ export default function App() {
         }
         const initAuth = async () => {
             try {
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
-                }
-                else {
-                    await signInAnonymously(auth);
-                }
+                await signInAnonymously(auth);
             }
             catch (err) {
-                console.warn('Auth fallback:', err);
+                console.warn('Anonymous auth failed:', err);
                 setCloudStatus('offline');
             }
         };
@@ -933,9 +942,12 @@ export default function App() {
     // falls back to the legacy `main.payload` shape. Firebase is the single
     // source of truth; no portfolio state is cached in localStorage.
     useEffect(() => {
-        if (!db || !user)
+        if (!db || !user) {
+            if (!db)
+                setCloudStatus('offline');
             return;
-        const cmsCollection = collection(db, 'artifacts', appId, 'public', 'data', 'portfolio_cms');
+        }
+        const cmsCollection = collection(db, 'artifacts', appId, 'public', 'data', cmsCollectionName);
         let fallbackUnsub = null;
 
         const applySnapshot = (mainDoc, projectDocs, flowDocs, screenDocs) => {
@@ -1103,89 +1115,77 @@ export default function App() {
             sameAs,
         });
     }, [data.profile, isAr]);
-    // Upload Handlers — media goes to Firebase Storage, Firestore stores URLs only.
-    const handleFileUpload = (file, onSuccess) => {
-        if (!file)
-            return;
-        if (!hasFirebaseMedia()) {
-            triggerToast(isAr ? 'Firebase Storage غير مهيأ لرفع الصور' : 'Firebase Storage is not configured for uploads');
-            return;
-        }
-        setMediaBusy(true);
-        compressImageToBlob(file, 920, 0.88)
-            .then((blob) => uploadMediaBlob(
-                blob,
-                buildStoragePath(appId, ['profile'], 'portrait', 'webp'),
-                'image/webp',
-            ))
-            .then((url) => {
-                onSuccess(url);
-                triggerToast(isAr ? 'تم رفع الصورة — اضغط Save لحفظها' : 'Portrait uploaded — click Save to apply');
-            })
-            .catch((err) => {
-                console.error('Portrait upload failed:', err);
-                triggerToast(isAr
-                    ? 'فشل رفع الصورة — تحقق من صلاحيات Firebase Storage'
-                    : 'Image upload failed — check Firebase Storage rules');
-            })
-            .finally(() => setMediaBusy(false));
+    // Upload Handlers — media goes straight to Cloudinary unsigned upload;
+    // Firestore only ever receives the returned HTTPS URL.
+    const ensureCloudinaryReady = () => {
+        if (isCloudinaryReady())
+            return true;
+        const message = getCloudinaryConfigError();
+        console.error(message);
+        triggerToast(message);
+        return false;
     };
-    const handleCompressedImageUpload = (file, maxWidth, onSuccess, storageFolders = ['uploads'], fileName = 'image') => {
+    const handleImageUpload = (file, maxWidth, baseName, onSuccess, label) => {
         if (!file)
             return;
-        if (!hasFirebaseMedia()) {
-            triggerToast(isAr ? 'Firebase Storage غير مهيأ لرفع الصور' : 'Firebase Storage is not configured for uploads');
+        if (!ensureCloudinaryReady())
             return;
-        }
         setMediaBusy(true);
         compressImageToBlob(file, maxWidth, 0.88)
-            .then((blob) => uploadMediaBlob(
-                blob,
-                buildStoragePath(appId, storageFolders, fileName, 'webp'),
-                'image/webp',
-            ))
-            .then((url) => {
-                onSuccess(url);
-                triggerToast(isAr ? 'تم رفع الصورة — اضغط Save لحفظها' : 'Image uploaded — click Save to apply');
+            .then((blob) => uploadToCloudinary(blob, makeUploadFileName(baseName, 'webp')))
+            .then((result) => {
+                onSuccess(result.url);
+                triggerToast(isAr
+                    ? `تم رفع ${label} — اضغط Save لحفظه`
+                    : `${label} uploaded — click Save to apply`);
             })
             .catch((err) => {
-                console.error('Image upload failed:', err);
+                console.error(`${label} upload failed:`, err);
                 triggerToast(isAr
-                    ? 'فشل رفع الصورة — تحقق من صلاحيات Firebase Storage'
-                    : 'Image upload failed — check Firebase Storage rules');
+                    ? `فشل رفع ${label}: ${err?.message || 'خطأ غير معروف'}`
+                    : `${label} upload failed: ${err?.message || 'Unknown error'}`);
             })
             .finally(() => setMediaBusy(false));
     };
-    // Direct PDF File Upload Handler for CV (stored in Firebase Storage)
+    const handleFileUpload = (file, onSuccess) => {
+        handleImageUpload(file, 920, 'portrait', onSuccess, isAr ? 'الصورة الشخصية' : 'Portrait');
+    };
+    const handleCompressedImageUpload = (file, maxWidth, onSuccess, baseName = 'image') => {
+        handleImageUpload(
+            file,
+            maxWidth,
+            baseName,
+            onSuccess,
+            baseName === 'icon'
+                ? (isAr ? 'أيقونة التطبيق' : 'App icon')
+                : baseName === 'screen'
+                    ? (isAr ? 'الواجهة' : 'Screen')
+                    : (isAr ? 'الصورة' : 'Image'),
+        );
+    };
+    // Direct PDF File Upload Handler for CV (Cloudinary unsigned upload)
     const handlePdfUpload = (file) => {
         if (!file)
             return;
-        // The CV is stored as a file in Firebase Storage, so it is no longer
-        // written into Firestore. Cap matches the Storage rule (8 MB).
-        if (file.size > 8 * 1024 * 1024) {
+        // Cloudinary free plan caps uploads at 10 MB.
+        if (file.size > 10 * 1024 * 1024) {
             triggerToast(isAr
-                ? 'ملف الـ PDF أكبر من 8MB — يرجى ضغطه أو وضع رابط مباشر'
-                : 'PDF exceeds 8MB — please compress it or paste a direct link');
+                ? 'ملف الـ PDF أكبر من 10MB — يرجى ضغطه أو وضع رابط مباشر'
+                : 'PDF exceeds 10MB — please compress it or paste a direct link');
             return;
         }
-        if (!hasFirebaseMedia()) {
-            triggerToast(isAr ? 'Firebase Storage غير مهيأ لرفع الملفات' : 'Firebase Storage is not configured for uploads');
+        if (!ensureCloudinaryReady())
             return;
-        }
         setMediaBusy(true);
-        uploadMediaBlob(
-            file,
-            buildStoragePath(appId, ['profile'], 'cv', 'pdf'),
-            'application/pdf',
-        )
-            .then((url) => {
+        uploadToCloudinary(file, makeUploadFileName('cv', 'pdf'))
+            .then((result) => {
                 updateDraft({
                     ...draftData,
                     profile: {
                         ...draftData.profile,
                         links: {
                             ...draftData.profile.links,
-                            cvUrl: url,
+                            cvUrl: result.url,
                             cvFileName: file.name,
                         },
                     },
@@ -1195,8 +1195,8 @@ export default function App() {
             .catch((err) => {
                 console.error('CV upload failed:', err);
                 triggerToast(isAr
-                    ? 'فشل رفع ملف الـ CV — تحقق من صلاحيات Firebase Storage'
-                    : 'CV upload failed — check Firebase Storage rules');
+                    ? `فشل رفع ملف الـ CV: ${err?.message || 'خطأ غير معروف'}`
+                    : `CV upload failed: ${err?.message || 'Unknown error'}`);
             })
             .finally(() => setMediaBusy(false));
     };
@@ -1278,7 +1278,7 @@ export default function App() {
             setNewPasscodeInput('');
             setConfirmPasscodeInput('');
             if (db && user) {
-                const securityDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'portfolio_cms', 'security');
+                const securityDocRef = doc(db, 'artifacts', appId, 'public', 'data', cmsCollectionName, 'security');
                 await setDoc(securityDocRef, {
                     sha256,
                     updatedAt: Date.now(),
@@ -1414,16 +1414,111 @@ export default function App() {
             activeTab.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
         }
     }, [selectedProject, safeFlowIdx]);
+    // ---- Zoom lightbox: cursor-anchored zoom, drag panning & clean dismissal ----
+    const resetLightboxZoom = () => {
+        lightboxDragRef.current = null;
+        lightboxDragEndedAtRef.current = 0;
+        setLightboxDragging(false);
+        setLightboxZoom(false);
+        setLightboxPan({ x: 0, y: 0 });
+    };
+    const getLightboxOrigin = (event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (!rect.width || !rect.height)
+            return { x: 50, y: 50 };
+        return {
+            x: Math.min(100, Math.max(0, ((event.clientX - rect.left) / rect.width) * 100)),
+            y: Math.min(100, Math.max(0, ((event.clientY - rect.top) / rect.height) * 100)),
+        };
+    };
+    const handleLightboxPointerDown = (event) => {
+        if (!lightboxZoom || (event.button !== undefined && event.button !== 0))
+            return;
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        lightboxDragRef.current = {
+            pointerId: event.pointerId,
+            startX: event.clientX,
+            startY: event.clientY,
+            baseX: lightboxPan.x,
+            baseY: lightboxPan.y,
+            moved: false,
+        };
+        setLightboxDragging(true);
+    };
+    const handleLightboxPointerMove = (event) => {
+        const drag = lightboxDragRef.current;
+        if (!drag || drag.pointerId !== event.pointerId) {
+            if (lightboxZoom)
+                setLightboxOrigin(getLightboxOrigin(event));
+            return;
+        }
+        const deltaX = event.clientX - drag.startX;
+        const deltaY = event.clientY - drag.startY;
+        if (!drag.moved && Math.abs(deltaX) + Math.abs(deltaY) > 4)
+            drag.moved = true;
+        if (drag.moved)
+            setLightboxPan({ x: drag.baseX + deltaX, y: drag.baseY + deltaY });
+    };
+    const handleLightboxPointerEnd = (event) => {
+        const drag = lightboxDragRef.current;
+        if (!drag || drag.pointerId !== event.pointerId)
+            return;
+        lightboxDragEndedAtRef.current = drag.moved ? Date.now() : 0;
+        lightboxDragRef.current = null;
+        setLightboxDragging(false);
+        if (event.currentTarget.hasPointerCapture?.(event.pointerId))
+            event.currentTarget.releasePointerCapture(event.pointerId);
+    };
+    const handleLightboxImageClick = (event) => {
+        event.stopPropagation();
+        // A drag-to-pan ends with a click; ignore that one.
+        if (Date.now() - lightboxDragEndedAtRef.current < 400) {
+            lightboxDragEndedAtRef.current = 0;
+            return;
+        }
+        if (lightboxZoom) {
+            resetLightboxZoom();
+            return;
+        }
+        setLightboxOrigin(getLightboxOrigin(event));
+        setLightboxPan({ x: 0, y: 0 });
+        setLightboxZoom(true);
+    };
+    const handleLightboxKeyboardToggle = (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ')
+            return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (lightboxZoom)
+            resetLightboxZoom();
+        else
+            setLightboxZoom(true);
+    };
+    const handleLightboxOverlayClick = (event) => {
+        // Keep the click from reaching the project-modal backdrop.
+        event.stopPropagation();
+        // Ignore dismissals caused by scrollbar drags / text selection drags.
+        const pointerDown = lightboxPointerDownRef.current;
+        lightboxPointerDownRef.current = null;
+        if (event.target instanceof Element && event.target.closest('[data-lightbox-keep]'))
+            return;
+        if (pointerDown && Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) > 6)
+            return;
+        setLightboxOpen(false);
+    };
     const stepActiveScreen = (direction) => {
         if (modalFlows.length === 0)
             return;
         const target = getStepTarget(modalFlows, safeFlowIdx, safeScreenIdx, direction);
         if (!target)
             return;
+        resetLightboxZoom();
+        lightboxScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
         setActiveFlowIdx(target.flowIndex);
         setActiveScreenIdx(target.screenIndex);
     };
     const jumpToFlow = (flowIndex) => {
+        resetLightboxZoom();
         setActiveFlowIdx(flowIndex);
         setActiveScreenIdx(0);
     };
@@ -1432,16 +1527,21 @@ export default function App() {
     useEffect(() => {
         if (!selectedProject) {
             setLightboxOpen(false);
+            resetLightboxZoom();
         }
     }, [selectedProject]);
     useEffect(() => {
         if (lightboxOpen) {
             lightboxWasOpenRef.current = true;
+            lightboxScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
             lightboxCloseRef.current?.focus();
         }
-        else if (lightboxWasOpenRef.current) {
-            lightboxWasOpenRef.current = false;
-            previewButtonRef.current?.focus();
+        else {
+            resetLightboxZoom();
+            if (lightboxWasOpenRef.current) {
+                lightboxWasOpenRef.current = false;
+                previewButtonRef.current?.focus();
+            }
         }
     }, [lightboxOpen]);
     useEffect(() => {
@@ -1451,7 +1551,11 @@ export default function App() {
             if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopImmediatePropagation();
-                setLightboxOpen(false);
+                // First Escape resets the zoom; a second one closes the viewer.
+                if (lightboxZoom)
+                    resetLightboxZoom();
+                else
+                    setLightboxOpen(false);
                 return;
             }
             if (totalProjectScreens < 2)
@@ -1470,7 +1574,7 @@ export default function App() {
         };
         window.addEventListener('keydown', onKeyDown, true);
         return () => window.removeEventListener('keydown', onKeyDown, true);
-    }, [lightboxOpen, isAr, totalProjectScreens, safeFlowIdx, safeScreenIdx, modalFlows]);
+    }, [lightboxOpen, lightboxZoom, isAr, totalProjectScreens, safeFlowIdx, safeScreenIdx, modalFlows]);
     const persistEditingFlows = (nextFlows) => {
         if (!editingProject)
             return;
@@ -2098,8 +2202,8 @@ export default function App() {
             </div>
 
             {/* Modal Body */}
-            <div inert={lightboxOpen} aria-hidden={lightboxOpen ? true : undefined} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden md:overflow-hidden p-4 sm:p-6">
-              <div className="md:grid md:grid-cols-12 md:gap-6 md:h-full">
+            <div inert={lightboxOpen} aria-hidden={lightboxOpen ? true : undefined} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain scroll-smooth md:overflow-hidden p-4 sm:p-6">
+              <div className="md:grid md:grid-cols-12 md:gap-6 md:h-full md:min-h-0 md:grid-rows-1">
                 {/* Left: active screen, flow tabs, arrows, thumbnails */}
                 <div className="md:col-span-5 flex flex-col items-center gap-2.5 self-start w-full min-w-0">
                   {modalFlows.length > 0 && activeScreen ? (<>
@@ -2153,7 +2257,7 @@ export default function App() {
                 </div>
 
                 {/* Right: Architectural Case Study & Store Links */}
-                <div className="mt-6 md:mt-0 md:col-span-7 md:h-full md:min-h-0 md:overflow-y-auto md:overflow-x-hidden md:pe-1 space-y-5 text-sm [scrollbar-gutter:stable]">
+                <div className="mt-6 md:mt-0 md:col-span-7 md:h-full md:min-h-0 md:min-w-0 md:overflow-y-auto md:overflow-x-hidden overscroll-contain scroll-smooth md:overscroll-contain md:pe-1 md:pb-3 space-y-5 text-sm [scrollbar-gutter:stable]">
                   <div className="space-y-2">
                     <h4 className={`font-mono text-xs font-bold uppercase ${accentText}`}>
                       {isAr ? 'المشكلة والحل الهندسي' : 'Problem & Engineering Solution'}
@@ -2208,18 +2312,54 @@ export default function App() {
 
             {/* Click-to-zoom lightbox */}
             {lightboxOpen && activeScreen && (
-              <div role="dialog" aria-modal="true" aria-label={isAr ? 'عرض الواجهة بحجم كامل' : 'Full-screen screen preview'} className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-md flex items-center justify-center p-4 sm:p-8" onClick={() => setLightboxOpen(false)}>
-                <button ref={lightboxCloseRef} type="button" onClick={(e) => { e.stopPropagation(); setLightboxOpen(false); }} aria-label={isAr ? 'إغلاق العرض المكبر' : 'Close enlarged preview'} className="absolute top-4 end-4 z-10 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
-                  <X className="w-5 h-5"/>
-                </button>
+              <div
+                ref={lightboxScrollRef}
+                role="dialog"
+                aria-modal="true"
+                aria-label={isAr ? 'عرض الواجهة بحجم كامل' : 'Full-screen screen preview'}
+                onClick={handleLightboxOverlayClick}
+                onPointerDownCapture={(event) => {
+                    lightboxPointerDownRef.current = { x: event.clientX, y: event.clientY };
+                }}
+                className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-md overflow-y-auto overflow-x-hidden overscroll-contain scroll-smooth"
+              >
+                <div className="relative flex min-h-full w-full flex-col items-center justify-center gap-3 p-4 pt-16 pb-8 sm:p-8 sm:pt-14">
+                  <button ref={lightboxCloseRef} data-lightbox-keep type="button" onClick={(e) => { e.stopPropagation(); setLightboxOpen(false); }} aria-label={isAr ? 'إغلاق العرض المكبر' : 'Close enlarged preview'} className="fixed top-4 end-4 z-20 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
+                    <X className="w-5 h-5"/>
+                  </button>
 
-                <div className="relative flex items-center justify-center w-full h-full" onClick={(e) => e.stopPropagation()}>
-                  {showScreenNav && (<button type="button" aria-label={isAr ? 'الواجهة السابقة' : 'Previous screen'} onClick={() => stepActiveScreen(-1)} className="absolute start-0 sm:start-2 top-1/2 -translate-y-1/2 z-10 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
+                  {showScreenNav && (<button data-lightbox-keep type="button" aria-label={isAr ? 'الواجهة السابقة' : 'Previous screen'} onClick={() => stepActiveScreen(-1)} className="fixed start-2 sm:start-4 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
                       <ChevronLeft className="w-6 h-6 rtl:rotate-180"/>
                     </button>)}
 
-                  <figure className="flex flex-col items-center gap-3 max-w-full">
-                    <img src={activeScreen.url} alt={activeScreen.label || (isAr ? 'واجهة التطبيق' : 'App screen')} loading="eager" decoding="async" draggable={false} className="block w-auto h-auto max-h-[85vh] max-w-[92vw] object-contain rounded-2xl border border-white/10 bg-black/20 shadow-2xl"/>
+                  <figure data-lightbox-keep className="relative z-[1] flex max-w-full flex-col items-center gap-3">
+                    <img
+                      src={activeScreen.url}
+                      alt={activeScreen.label || (isAr ? 'واجهة التطبيق' : 'App screen')}
+                      loading="eager"
+                      decoding="async"
+                      draggable={false}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={lightboxZoom}
+                      aria-label={isAr ? 'تكبير أو تصغير الواجهة' : 'Zoom screen in or out'}
+                      onClick={handleLightboxImageClick}
+                      onPointerDown={handleLightboxPointerDown}
+                      onPointerMove={handleLightboxPointerMove}
+                      onPointerUp={handleLightboxPointerEnd}
+                      onPointerCancel={handleLightboxPointerEnd}
+                      onKeyDown={handleLightboxKeyboardToggle}
+                      onDragStart={(event) => event.preventDefault()}
+                      style={{
+                        transform: `translate(${lightboxPan.x}px, ${lightboxPan.y}px) scale(${lightboxZoom ? 2.25 : 1})`,
+                        transformOrigin: `${lightboxOrigin.x}% ${lightboxOrigin.y}%`,
+                        touchAction: lightboxZoom ? 'none' : 'auto',
+                      }}
+                      className={`block h-auto w-auto max-w-[92vw] select-none object-contain rounded-2xl border border-white/10 bg-black/20 shadow-2xl will-change-transform sm:max-w-[min(80vw,720px)] ${lightboxDragging
+                        ? 'cursor-grabbing transition-none'
+                        : 'transition-transform duration-200 ease-out'} ${lightboxZoom
+                        ? lightboxDragging ? '' : 'cursor-zoom-out'
+                        : 'cursor-zoom-in'}`}/>
                     <figcaption className="flex flex-col items-center gap-1 text-center">
                       <span className="text-sm font-mono font-semibold text-white/90">
                         {activeScreen.label || (isAr ? 'واجهة التطبيق' : 'App screen')}
@@ -2230,7 +2370,7 @@ export default function App() {
                     </figcaption>
                   </figure>
 
-                  {showScreenNav && (<button type="button" aria-label={isAr ? 'الواجهة التالية' : 'Next screen'} onClick={() => stepActiveScreen(1)} className="absolute end-0 sm:end-2 top-1/2 -translate-y-1/2 z-10 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
+                  {showScreenNav && (<button data-lightbox-keep type="button" aria-label={isAr ? 'الواجهة التالية' : 'Next screen'} onClick={() => stepActiveScreen(1)} className="fixed end-2 sm:end-4 top-1/2 -translate-y-1/2 z-20 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
                       <ChevronRight className="w-6 h-6 rtl:rotate-180"/>
                     </button>)}
                 </div>
@@ -2338,7 +2478,7 @@ export default function App() {
                           <span>Cloud Synced</span>
                         </>) : (<>
                           <CloudOff className="w-3 h-3"/>
-                          <span>Local Mode</span>
+                          <span>Offline</span>
                         </>)}
                     </span>
                   </div>
@@ -2366,6 +2506,42 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {/* Configuration & media health banners */}
+            {env.missing.length > 0 && (<div role="alert" className="mx-5 mt-4 p-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 text-rose-500 text-[11px] leading-relaxed">
+                <div className="font-bold mb-1">
+                  {isAr ? 'إعدادات بيئة ناقصة — بعض الميزات معطلة' : 'Missing environment configuration — some features are disabled'}
+                </div>
+                <p className="font-mono break-all">{env.missing.join(', ')}</p>
+                <p className="mt-1 opacity-80">
+                  {isAr
+                ? 'أضف هذه المتغيرات إلى ملف .env ثم أعد تشغيل البناء.'
+                : 'Add these variables to your .env file and rebuild.'}
+                </p>
+              </div>)}
+
+            {!firestoreReady && env.missing.length === 0 && (<div role="alert" className="mx-5 mt-4 p-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 text-rose-500 text-[11px]">
+                {isAr
+                ? 'تعذر تهيئة Firestore — تحقق من متغيرات البيئة.'
+                : 'Firestore could not be initialized — check the environment variables.'}
+              </div>)}
+
+            {embeddedMediaEntries.length > 0 && (<div role="alert" className="mx-5 mt-4 p-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 text-amber-500 text-[11px] leading-relaxed space-y-1.5">
+                <div className="font-bold">
+                  {isAr
+                ? `أصول مخزنة كـ base64 (${embeddedMediaEntries.length}) — الحفظ معطل`
+                : `Base64 assets detected (${embeddedMediaEntries.length}) — saving blocked`}
+                </div>
+                <p>
+                  {isAr
+                ? 'أعد رفع كل أصل إلى Cloudinary من زر الرفع الخاص به، ثم احفظ.'
+                : 'Re-upload each asset to Cloudinary with its upload button, then save.'}
+                </p>
+                <ul className="list-disc ps-4 space-y-0.5 font-mono">
+                  {embeddedMediaEntries.slice(0, 8).map((entry) => (<li key={entry.path}>{describeEmbeddedMedia(entry)}</li>))}
+                  {embeddedMediaEntries.length > 8 && (<li>+{embeddedMediaEntries.length - 8}…</li>)}
+                </ul>
+              </div>)}
 
             {/* CMS Tabs Navigation */}
             <div className="px-5 py-2.5 border-b border-zinc-500/15 flex items-center gap-1.5 overflow-x-auto text-xs font-semibold">
@@ -2789,7 +2965,7 @@ export default function App() {
                         ...draftData,
                         projects: draftData.projects.map((p) => p.id === updated.id ? updated : p),
                     });
-                }, ['projects', editingProject.id, 'icons'], 'icon')}/>
+                }, 'icon')}/>
                       </label>
                     </div>
                   </div>
@@ -3165,7 +3341,7 @@ export default function App() {
                                     },
                                 ],
                             } : item));
-                        }, ['projects', editingProject.id, 'flows', flow.id, 'screens'], 'screen');
+                        }, 'screen');
                     }}/>
                                 </label>
                                 <button type="button" onClick={() => {
@@ -3743,9 +3919,15 @@ export default function App() {
                 }} className={`px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${subtlePill}`}>
                     {isAr ? 'تراجع' : 'Discard'}
                   </button>)}
-                <button onClick={handleExplicitSave} disabled={mediaBusy} className={`inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-white text-xs font-bold transition shadow-md shadow-emerald-600/25 ${mediaBusy ? 'bg-emerald-600/60 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-500 cursor-pointer'}`}>
+                <button onClick={handleExplicitSave} disabled={mediaBusy || !firestoreReady || embeddedMediaEntries.length > 0} className={`inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-white text-xs font-bold transition shadow-md shadow-emerald-600/25 ${(mediaBusy || !firestoreReady || embeddedMediaEntries.length > 0) ? 'bg-emerald-600/60 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-500 cursor-pointer'}`}>
                   {mediaBusy ? <Loader2 className="w-4 h-4 animate-spin"/> : <Check className="w-4 h-4"/>}
-                  <span>{mediaBusy ? (isAr ? 'جاري الرفع...' : 'Uploading...') : (isAr ? 'حفظ التعديلات (Save)' : 'Save Changes')}</span>
+                  <span>
+                    {mediaBusy
+                ? (isAr ? 'جاري الرفع...' : 'Uploading...')
+                : embeddedMediaEntries.length > 0
+                    ? (isAr ? 'أعد رفع الأصول أولاً' : 'Re-upload assets first')
+                    : (isAr ? 'حفظ التعديلات (Save)' : 'Save Changes')}
+                  </span>
                 </button>
               </div>
             </div>

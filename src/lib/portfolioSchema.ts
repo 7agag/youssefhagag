@@ -74,10 +74,6 @@ function sanitizePart(value: unknown, fallback: string): string {
   return normalized || fallback;
 }
 
-function randomToken(): string {
-  return Math.random().toString(36).slice(2, 8);
-}
-
 /** Safe Firestore document-id segment (no slashes or dots). */
 export function sanitizeIdPart(value: unknown, fallback = 'item'): string {
   return sanitizePart(value, fallback);
@@ -93,26 +89,6 @@ export function flowDocId(projectId: string, flowId: string): string {
 
 export function screensDocId(projectId: string, flowId: string, chunkIndex: number): string {
   return `screens_${sanitizeIdPart(projectId, 'project')}__${sanitizeIdPart(flowId, 'flow')}__${chunkIndex}`;
-}
-
-/**
- * Builds a Firebase Storage path. Every folder is sanitized separately so the
- * resulting path never contains unsafe segments.
- */
-export function buildStoragePath(
-  appId: string,
-  folders: string[],
-  fileName: string,
-  extension: string,
-): string {
-  const suffix = `${Date.now()}-${randomToken()}`;
-  const folderPath = (Array.isArray(folders) ? folders : [])
-    .map((folder) => sanitizePart(folder, 'folder'))
-    .join('/');
-  const name = `${sanitizePart(fileName, 'media')}-${suffix}.${sanitizePart(extension, 'bin')}`;
-  return ['portfolio', sanitizePart(appId, 'app'), folderPath, name]
-    .filter(Boolean)
-    .join('/');
 }
 
 /** Matches base64 image/PDF data URLs that bloat Firestore documents. */
@@ -222,7 +198,13 @@ export function splitPortfolio(data: PortfolioRecord): SplitPortfolio {
 
     flows.forEach((flow, flowIndex) => {
       const flowId = String(flow.id || `${projectId}_flow_${flowIndex + 1}`);
-      const screens = Array.isArray(flow.screens) ? flow.screens : [];
+      // Screens only keep lightweight metadata. `id` and `order` are filled in
+      // when missing so chunks stay self-describing and can be reordered.
+      const screens = (Array.isArray(flow.screens) ? flow.screens : []).map((screen, screenIndex) => ({
+        ...(screen || {}),
+        id: screen?.id || `${flowId}_screen_${screenIndex}`,
+        order: typeof screen?.order === 'number' ? screen.order : screenIndex,
+      }));
       const chunks = chunkScreens(screens, SCREENS_PER_CHUNK);
 
       chunks.forEach((chunk, chunkIndex) => {
@@ -355,7 +337,12 @@ export function assemblePortfolio(
           const chunks = screensByKey.get(`${projectDoc.id}::${flowId}`) || [];
           const screens = [...chunks]
             .sort((left, right) => left.chunkIndex - right.chunkIndex)
-            .flatMap((chunk) => chunk.screens);
+            .flatMap((chunk) => chunk.screens)
+            .sort((left, right) => {
+              const leftOrder = typeof left.order === 'number' ? left.order : Number.POSITIVE_INFINITY;
+              const rightOrder = typeof right.order === 'number' ? right.order : Number.POSITIVE_INFINITY;
+              return leftOrder - rightOrder;
+            });
           return {
             id: flowDoc.id,
             nameEn: flowDoc.nameEn || '',
