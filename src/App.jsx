@@ -27,9 +27,11 @@ import {
 } from './lib/cloudinaryMedia';
 import {
     CV_DOWNLOAD_FILE_NAME,
+    getCvDownloadLabel,
     getCloudinaryAttachmentUrl,
     isMobileDownloadEnvironment,
 } from './lib/cvDownload';
+import { getArabicMetrics } from './lib/portfolioMetrics';
 // ============================================================================
 // 1. FIREBASE CONFIGURATION & INITIALIZATION (strictly from VITE_* env vars)
 // ============================================================================
@@ -675,6 +677,7 @@ export default function App() {
     const [keyboardOpen, setKeyboardOpen] = useState(false);
     const [copiedEmail, setCopiedEmail] = useState(false);
     const [cvDownloadStatus, setCvDownloadStatus] = useState('idle');
+    const cvDownloadTimerRef = useRef(null);
     const [formStatus, setFormStatus] = useState('idle');
     const [formError, setFormError] = useState('');
     const modalRef = useRef(null);
@@ -786,6 +789,19 @@ export default function App() {
         setToastMessage(msg);
         setTimeout(() => setToastMessage(''), 3400);
     };
+    const setCvDownloadResult = (status) => {
+        if (cvDownloadTimerRef.current)
+            window.clearTimeout(cvDownloadTimerRef.current);
+        setCvDownloadStatus(status);
+        cvDownloadTimerRef.current = window.setTimeout(() => {
+            setCvDownloadStatus('idle');
+            cvDownloadTimerRef.current = null;
+        }, 3000);
+    };
+    useEffect(() => () => {
+        if (cvDownloadTimerRef.current)
+            window.clearTimeout(cvDownloadTimerRef.current);
+    }, []);
     // Update Local Draft State (Requires explicit Save click to commit)
     const updateDraft = (nextData) => {
         setDraftData(nextData);
@@ -1655,11 +1671,11 @@ export default function App() {
         if (isMobileDownloadEnvironment(navigator.userAgent)) {
             try {
                 triggerDownload(attachmentUrl);
-                setCvDownloadStatus('fallback');
+                setCvDownloadResult('done');
             }
             catch (error) {
                 console.error('CV download could not be started:', error);
-                setCvDownloadStatus('fallback');
+                setCvDownloadResult('error');
             }
             return;
         }
@@ -1681,7 +1697,7 @@ export default function App() {
             finally {
                 window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
             }
-            setCvDownloadStatus('started');
+            setCvDownloadResult('done');
         }
         catch (error) {
             console.error('CV download failed; using the direct attachment URL:', error);
@@ -1691,7 +1707,7 @@ export default function App() {
             catch (fallbackError) {
                 console.error('Direct CV download could not be started:', fallbackError);
             }
-            setCvDownloadStatus('fallback');
+            setCvDownloadResult('error');
         }
     };
     // Theme tokens live in src/styles.css; these strings are the only
@@ -1713,22 +1729,11 @@ export default function App() {
     const educationItems = data.education && data.education.length > 0
         ? data.education
         : INITIAL_PORTFOLIO_DATA.education;
+    const displayedMetrics = isAr ? getArabicMetrics(data.metrics) : data.metrics;
     const cvHref = data.profile.links.cvUrl && data.profile.links.cvUrl !== '#cv-download'
         ? data.profile.links.cvUrl
         : `${import.meta.env.BASE_URL}Youssef-Hagag-CV.pdf`;
     const cvAttachmentHref = getCloudinaryAttachmentUrl(cvHref);
-    const cvDownloadFeedback = cvDownloadStatus === 'loading'
-        ? <p role="status" aria-live="polite" className="mt-2 text-xs text-muted">{isAr ? 'جارٍ تجهيز تحميل السيرة الذاتية...' : 'Preparing your CV download...'}</p>
-        : cvDownloadStatus === 'started' || cvDownloadStatus === 'fallback'
-                ? <p role="status" aria-live="polite" className="mt-2 text-xs text-muted">
-                    {cvDownloadStatus === 'started'
-                        ? (isAr ? 'بدأ التحميل. إذا لم يكتمل، ' : 'Download started. If it does not complete, ')
-                        : (isAr ? 'إذا لم يبدأ التحميل، ' : 'If the download does not start, ')}
-                    <a href={cvAttachmentHref} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 text-accent-text">
-                      {isAr ? 'افتح السيرة الذاتية في المتصفح' : 'open or download the CV in a new tab'}
-                    </a>.
-                  </p>
-                : null;
     const nextLocale = isAr ? 'en' : 'ar';
     return (<div className={`min-h-screen transition-colors duration-300 ${shellBg}`}>
       {/* Toast Notification */}
@@ -1890,13 +1895,10 @@ export default function App() {
                 <span>{isAr ? 'استكشف مشاريع الإنتاج' : 'Explore Production Work'}</span>
               </a>
 
-              <div className="flex flex-col items-center">
-                <a href={cvAttachmentHref} download={CV_DOWNLOAD_FILE_NAME} onClick={downloadCv} aria-busy={cvDownloadStatus === 'loading'} className={`min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl border text-sm font-bold transition ${subtlePill} hover:border-accent/50`}>
+              <a href={cvAttachmentHref} download={CV_DOWNLOAD_FILE_NAME} onClick={downloadCv} aria-busy={cvDownloadStatus === 'loading'} className={`min-h-[48px] min-w-[10rem] whitespace-nowrap inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl border text-sm font-bold transition ${subtlePill} hover:border-accent/50`}>
                   <FileDown className="w-4 h-4 text-accent-text"/>
-                  <span>{cvDownloadStatus === 'loading' ? (isAr ? 'جارٍ التحميل...' : 'Downloading...') : (isAr ? 'تحميل السيرة الذاتية (CV)' : 'Download CV')}</span>
-                </a>
-                {cvDownloadFeedback}
-              </div>
+                  <span>{getCvDownloadLabel(isAr ? 'ar' : 'en', cvDownloadStatus)}</span>
+              </a>
             </div>
           </div>
         </section>
@@ -2031,15 +2033,17 @@ export default function App() {
           </div>
 
           {/* Quantified Production Metrics — compact 3-up on mobile when there are 3 */}
-          <div className={`grid ${data.metrics.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-3'} gap-2 sm:gap-6`}>
-            {data.metrics.map((metric) => (<div key={metric.id} className={`rounded-2xl sm:rounded-3xl border p-3 sm:p-6 space-y-1 sm:space-y-2 ${cardSurface}`}>
+          <div className={`grid ${displayedMetrics.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-3'} gap-2 sm:gap-6`}>
+            {displayedMetrics.map((metric) => (<div key={metric.id} dir={isAr ? 'rtl' : 'ltr'} className={`rounded-2xl sm:rounded-3xl border p-3 sm:p-6 space-y-1 sm:space-y-2 ${cardSurface}`}>
                 <div className={`text-xl sm:text-4xl font-black tracking-tight ${accentText}`}>
-                  {metric.value}
+                  {isAr
+                    ? <><bdi dir="ltr">{metric.value.split(' ')[0]}</bdi>{' '}<span dir="rtl">{metric.value.split(' ').slice(1).join(' ')}</span></>
+                    : metric.value}
                 </div>
-                <div className="text-xs sm:text-base font-extrabold leading-snug">
+                <div dir={isAr ? 'rtl' : 'ltr'} className="text-xs sm:text-base font-extrabold leading-snug">
                   {isAr ? metric.labelAr : metric.labelEn}
                 </div>
-                <p className={`hidden sm:block text-xs leading-relaxed ${mutedText}`}>
+                <p dir={isAr ? 'rtl' : 'ltr'} className={`hidden sm:block text-xs leading-relaxed ${mutedText}`}>
                   {isAr ? metric.subAr : metric.subEn}
                 </p>
               </div>))}
@@ -2219,13 +2223,10 @@ export default function App() {
               <span>{copiedEmail ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ الإيميل' : 'Copy Email')}</span>
             </button>
 
-            <div className="flex flex-col items-start">
-              <a href={cvAttachmentHref} download={CV_DOWNLOAD_FILE_NAME} onClick={downloadCv} aria-busy={cvDownloadStatus === 'loading'} className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${subtlePill} hover:border-accent/50`}>
+            <a href={cvAttachmentHref} download={CV_DOWNLOAD_FILE_NAME} onClick={downloadCv} aria-busy={cvDownloadStatus === 'loading'} className={`min-h-[44px] min-w-[8rem] whitespace-nowrap inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${subtlePill} hover:border-accent/50`}>
                 <FileDown className="w-4 h-4 text-accent-text"/>
-                <span>{cvDownloadStatus === 'loading' ? (isAr ? 'جارٍ التحميل...' : 'Downloading...') : (isAr ? 'تحميل CV' : 'Download CV')}</span>
-              </a>
-              {cvDownloadFeedback}
-            </div>
+                <span>{getCvDownloadLabel(isAr ? 'ar' : 'en', cvDownloadStatus)}</span>
+            </a>
           </div>
 
           {/* Column 3 (End): Social Profiles + Back to Top */}
@@ -2289,10 +2290,10 @@ export default function App() {
             </div>
 
             {/* Modal Body */}
-            <div inert={lightboxOpen} aria-hidden={lightboxOpen ? true : undefined} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain scroll-smooth md:overflow-hidden p-4 sm:p-6">
-              <div className="md:grid md:grid-cols-12 md:gap-6 md:h-full md:min-h-0 md:grid-rows-1">
+            <div inert={lightboxOpen} aria-hidden={lightboxOpen ? true : undefined} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain scroll-smooth p-4 sm:p-6 md:[scrollbar-gutter:stable]">
+              <div className="md:grid md:grid-cols-12 md:gap-6 md:min-h-0">
                 {/* Left: active screen, flow tabs, arrows, thumbnails */}
-                <div className="md:col-span-5 flex flex-col items-center gap-2.5 self-start w-full min-w-0">
+                <div className="md:col-span-5 md:min-h-0 flex flex-col items-center gap-2.5 self-start w-full min-w-0">
                   {modalFlows.length > 0 && activeScreen ? (<>
                       {showFlowTabs && (<div ref={flowTabsRef} role="tablist" aria-label={isAr ? 'تدفقات الواجهات' : 'Screen flows'} className="w-full flex items-center gap-1.5 overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
                           {modalFlows.map((flow, flowIdx) => {
@@ -2344,7 +2345,7 @@ export default function App() {
                 </div>
 
                 {/* Right: Architectural Case Study & Store Links */}
-                <div className="mt-6 md:mt-0 md:col-span-7 md:h-full md:min-h-0 md:min-w-0 md:overflow-y-auto md:overflow-x-hidden overscroll-contain scroll-smooth md:overscroll-contain md:pe-1 md:pb-3 space-y-5 text-sm [scrollbar-gutter:stable]">
+                <div className="mt-6 md:mt-0 md:col-span-7 md:min-h-0 md:min-w-0 md:pe-1 md:pb-3 space-y-5 text-sm">
                   <div className="space-y-2">
                     <h4 className={`font-mono text-xs font-bold uppercase ${accentText}`}>
                       {isAr ? 'المشكلة والحل الهندسي' : 'Problem & Engineering Solution'}
@@ -2442,7 +2443,9 @@ export default function App() {
                         transformOrigin: `${lightboxOrigin.x}% ${lightboxOrigin.y}%`,
                         touchAction: lightboxZoom ? 'none' : 'auto',
                       }}
-                      className={`block h-auto w-auto max-w-[92vw] select-none object-contain rounded-2xl border border-white/10 bg-black/20 shadow-2xl will-change-transform sm:max-w-[min(80vw,720px)] ${lightboxDragging
+                      className={`block h-auto w-auto select-none object-contain rounded-2xl border border-white/10 bg-black/20 shadow-2xl will-change-transform ${lightboxZoom
+                        ? 'max-w-[92vw] sm:max-w-[min(80vw,720px)]'
+                        : 'max-h-[78vh] max-w-[85vw] sm:max-h-[78vh] sm:max-w-[400px]'} ${lightboxDragging
                         ? 'cursor-grabbing transition-none'
                         : 'transition-transform duration-200 ease-out'} ${lightboxZoom
                         ? lightboxDragging ? '' : 'cursor-zoom-out'

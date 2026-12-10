@@ -1,5 +1,25 @@
 const CV_DOWNLOAD_FILE_NAME = 'Youssef-Ali-Hagag-CV.pdf';
 
+export type CvDownloadStatus = 'idle' | 'loading' | 'done' | 'error';
+
+export function getCvDownloadLabel(locale: 'en' | 'ar', status: CvDownloadStatus): string {
+  const labels = {
+    en: {
+      idle: 'Download CV',
+      loading: 'Downloading...',
+      done: 'Done',
+      error: 'Try again',
+    },
+    ar: {
+      idle: 'تحميل الـ CV',
+      loading: 'جاري التحميل...',
+      done: 'تم التحميل',
+      error: 'أعد المحاولة',
+    },
+  };
+  return labels[locale][status];
+}
+
 export function getCloudinaryAttachmentUrl(url: string): string {
   let parsedUrl: URL;
   try {

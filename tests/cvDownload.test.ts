@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  getCvDownloadLabel,
   getCloudinaryAttachmentUrl,
   isMobileDownloadEnvironment,
 } from '../src/lib/cvDownload'
@@ -25,7 +26,21 @@ describe('Cloudinary CV attachment URL', () => {
     expect(getCloudinaryAttachmentUrl(externalUrl)).toBe(externalUrl)
     expect(getCloudinaryAttachmentUrl(cloudinaryUrl)).toBe(cloudinaryUrl)
   })
+})
 
+describe('bilingual CV download labels', () => {
+  it.each([
+    ['en', 'idle', 'Download CV'],
+    ['en', 'loading', 'Downloading...'],
+    ['en', 'done', 'Done'],
+    ['en', 'error', 'Try again'],
+    ['ar', 'idle', 'تحميل الـ CV'],
+    ['ar', 'loading', 'جاري التحميل...'],
+    ['ar', 'done', 'تم التحميل'],
+    ['ar', 'error', 'أعد المحاولة'],
+  ] as const)('shows the %s label for %s status', (locale, status, expected) => {
+    expect(getCvDownloadLabel(locale, status)).toBe(expected)
+  })
 })
 
 describe('mobile CV download environment detection', () => {
