@@ -1,0 +1,17 @@
+rules_version = '2';
+
+// Firebase Storage rules for portfolio media.
+// Files are public to read (they are already rendered on the public site) and
+// writable only by authenticated sessions (the CMS signs in anonymously).
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /portfolio/{appId}/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.resource.size < 8 * 1024 * 1024
+        && request.resource.contentType != null
+        && (request.resource.contentType.matches('image/.*')
+            || request.resource.contentType == 'application/pdf');
+    }
+  }
+}

@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from '@tanstack/react-router';
 import { FileDown, Languages, Sun, Moon, ArrowUpRight, Sparkles, Zap, Blocks, Mail, X, Plus, Trash2, Edit3, Upload, Check, Copy, ShieldCheck, Terminal, Layers, Award, ChevronLeft, ChevronRight, RotateCcw, Lock, Cloud, CloudOff, ArrowUp, ArrowDown, FileText, GraduationCap, Boxes, Database, Loader2 } from 'lucide-react';
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
-import { getFirestore, doc, setDoc, onSnapshot } from 'firebase/firestore';
+import { getFirestore, doc, setDoc, onSnapshot, collection, getDocs, writeBatch } from 'firebase/firestore';
 import {
     getProjectFlows,
     getInspectableFlows,
@@ -12,6 +12,19 @@ import {
     getFlowLabel,
     flattenFlowScreens,
 } from './lib/projectMedia';
+import {
+    assemblePortfolio,
+    buildStoragePath,
+    countEmbeddedMedia,
+    splitPortfolio,
+} from './lib/portfolioSchema';
+import {
+    compressImageToBlob,
+    hasFirebaseMedia,
+    initFirebaseMedia,
+    migrateEmbeddedMediaToStorage,
+    uploadMediaBlob,
+} from './lib/firebaseMedia';
 // ============================================================================
 // 1. FIREBASE CONFIGURATION & INITIALIZATION
 // ============================================================================
@@ -33,6 +46,9 @@ const firebaseApp = typeof window !== 'undefined'
     : null;
 const auth = firebaseApp ? getAuth(firebaseApp) : null;
 const db = firebaseApp ? getFirestore(firebaseApp) : null;
+if (firebaseApp) {
+    initFirebaseMedia(firebaseApp);
+}
 // ============================================================================
 // 2. BUILT-IN BRAND ICONS & SVG ASSET GENERATORS
 // ============================================================================
@@ -551,25 +567,6 @@ const moveItem = (list, index, direction) => {
     copy.splice(newIndex, 0, removed);
     return copy;
 };
-const compressImageFile = (file, maxWidth, callback) => {
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-        const img = new Image();
-        img.onload = () => {
-            const scale = Math.min(1, maxWidth / img.width);
-            const w = Math.round(img.width * scale);
-            const h = Math.round(img.height * scale);
-            const canvas = document.createElement('canvas');
-            canvas.width = w;
-            canvas.height = h;
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(img, 0, 0, w, h);
-            callback(canvas.toDataURL('image/webp', 0.88));
-        };
-        img.src = ev.target?.result;
-    };
-    reader.readAsDataURL(file);
-};
 // Cryptographic SHA-256 Digest Helper (No plain-text password stored in code)
 const ADMIN_PASSCODE_SHA256 = '2549b39c367c72245b8f6435e9d7924c8903923383431c098e6a0e6285d64a6c';
 const EMERGENCY_BREAK_SHA256 = '62a20d508d8d6760d8149280e79b22d8ef071489f4e61c6cb2237c13e03f14a5';
@@ -746,6 +743,8 @@ export default function App() {
     const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
     const [user, setUser] = useState(null);
     const [cloudStatus, setCloudStatus] = useState('connecting'); // 'connecting' | 'synced' | 'saving' | 'offline'
+    const [mediaBusy, setMediaBusy] = useState(false);
+    const contentSignatureRef = useRef('');
     // UI & Modal States
     const [toastMessage, setToastMessage] = useState('');
     const [selectedProject, setSelectedProject] = useState(null);
@@ -786,61 +785,104 @@ export default function App() {
         setDraftData(nextData);
         setHasUnsavedChanges(true);
     };
-    useEffect(() => {
-        try {
-            const savedPortfolio = window.localStorage.getItem('youssef-portfolio-cms');
-            if (!savedPortfolio)
-                return;
-            const parsedPortfolio = JSON.parse(savedPortfolio);
-            if (!parsedPortfolio || !parsedPortfolio.profile || !Array.isArray(parsedPortfolio.projects))
-                throw new Error('Stored portfolio data has an invalid shape');
-            setData(parsedPortfolio);
-            setDraftData(parsedPortfolio);
-        }
-        catch (err) {
-            console.warn('Local portfolio load failed:', err);
-        }
-    }, []);
-    // Explicit Save Handler (Commits draftData to live portfolio & Cloud Firestore)
+    // Explicit Save Handler — writes only to Firestore (split documents).
+    // Embedded base64 media is migrated to Firebase Storage before publishing so
+    // no single document can approach the 1 MiB limit.
     const handleExplicitSave = async () => {
-        const nextData = draftData;
-        let savedLocally = false;
-        try {
-            window.localStorage.setItem('youssef-portfolio-cms', JSON.stringify(nextData));
-            savedLocally = true;
-        }
-        catch (err) {
-            console.error('Local portfolio save error:', err);
-        }
-        setData(nextData);
-        setHasUnsavedChanges(false);
+        if (mediaBusy)
+            return;
         if (!db || !user) {
-            if (savedLocally) {
-                triggerToast(isAr ? 'تم حفظ التغييرات محلياً!' : 'Changes Saved Locally!');
-            }
-            else {
-                setHasUnsavedChanges(true);
-                triggerToast(isAr ? 'تعذر حفظ التغييرات محلياً' : 'Unable to save changes locally');
-            }
+            setCloudStatus('offline');
+            triggerToast(isAr
+                ? 'تعذر الحفظ — Firebase غير متصل. تحقق من الاتصال وصلاحيات Firestore.'
+                : 'Cannot save — Firebase is offline. Check your connection and Firestore rules.');
             return;
         }
+
         setCloudStatus('saving');
         try {
-            const cmsDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'portfolio_cms', 'main');
-            await setDoc(cmsDocRef, {
-                payload: draftData,
-                updatedAt: Date.now(),
+            let nextData = draftData;
+            const embeddedCount = countEmbeddedMedia(nextData);
+
+            if (embeddedCount > 0) {
+                if (!hasFirebaseMedia()) {
+                    throw new Error(isAr ? 'Firebase Storage غير مهيأ' : 'Firebase Storage is not configured');
+                }
+                setMediaBusy(true);
+                triggerToast(isAr
+                    ? `جاري رفع ${embeddedCount} صورة مدمجة إلى Storage...`
+                    : `Migrating ${embeddedCount} embedded image(s) to Storage...`);
+                nextData = await migrateEmbeddedMediaToStorage(nextData, appId, (done, total) => {
+                    if (done === total || done % 5 === 0) {
+                        triggerToast(isAr ? `ترحيل الصور ${done}/${total}...` : `Migrating media ${done}/${total}...`);
+                    }
+                });
+                setDraftData(nextData);
+                setMediaBusy(false);
+            }
+
+            const { main, projectDocs, flowDocs, screenDocs } = splitPortfolio(nextData);
+            const cmsCollection = collection(db, 'artifacts', appId, 'public', 'data', 'portfolio_cms');
+            const mainRef = doc(cmsCollection, 'main');
+            const splitDocs = [...projectDocs, ...flowDocs, ...screenDocs];
+            const stamp = Date.now();
+
+            splitDocs.forEach((entry) => {
+                entry.data.updatedAt = stamp;
+                entry.data.updatedBy = user.uid;
+            });
+
+            // Write the split documents first; the legacy payload in `main`
+            // remains readable until every project/flow/screen doc is in place.
+            for (let index = 0; index < splitDocs.length; index += 400) {
+                const batch = writeBatch(db);
+                splitDocs.slice(index, index + 400).forEach((entry) => {
+                    batch.set(doc(cmsCollection, entry.docId), entry.data);
+                });
+                await batch.commit();
+            }
+
+            // Flip the site document last: this removes the oversized legacy
+            // payload and switches readers over to the split documents.
+            await setDoc(mainRef, {
+                ...main,
+                updatedAt: stamp,
                 updatedBy: user.uid,
             });
+
+            // Best-effort cleanup of project/flow/screen docs no longer referenced.
+            try {
+                const keep = new Set(splitDocs.map((entry) => entry.docId));
+                const existing = await getDocs(cmsCollection);
+                const staleRefs = existing.docs
+                    .filter((snapshot) => {
+                        const value = snapshot.data();
+                        return ['project', 'flow', 'screens'].includes(value?.kind) && !keep.has(snapshot.id);
+                    })
+                    .map((snapshot) => snapshot.ref);
+                for (let index = 0; index < staleRefs.length; index += 400) {
+                    const batch = writeBatch(db);
+                    staleRefs.slice(index, index + 400).forEach((target) => batch.delete(target));
+                    await batch.commit();
+                }
+            }
+            catch (cleanupError) {
+                console.warn('CMS stale-document cleanup failed:', cleanupError);
+            }
+
+            setData(nextData);
+            setDraftData(nextData);
+            setHasUnsavedChanges(false);
             setCloudStatus('synced');
             triggerToast(isAr ? 'تم حفظ التغييرات ومزامنتها سحابياً!' : 'Changes Saved & Synced to Cloud!');
         }
         catch (err) {
             console.error('Firestore save error:', err);
+            setMediaBusy(false);
             setCloudStatus('offline');
-            triggerToast(savedLocally
-                ? (isAr ? 'تعذر الاتصال بالسحابة — تم الحفظ محلياً' : 'Cloud unavailable — saved locally')
-                : (isAr ? 'فشل الحفظ محلياً وسحابياً' : 'Cloud and local save failed'));
+            triggerToast(isAr
+                ? `فشل الحفظ: ${err?.message || 'خطأ غير معروف'}`
+                : `Save failed: ${err?.message || 'Unknown error'}`);
         }
     };
     // Countdown ticker when brute-force lockout is active
@@ -887,36 +929,79 @@ export default function App() {
         });
         return () => unsub();
     }, []);
-    // 2. Real-Time Cloud Sync Listener (Loads persisted CMS data & encrypted passcode hash)
+    // 2. Real-Time Cloud Sync Listener — reads the split CMS documents and
+    // falls back to the legacy `main.payload` shape. Firebase is the single
+    // source of truth; no portfolio state is cached in localStorage.
     useEffect(() => {
         if (!db || !user)
             return;
-        const cmsDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'portfolio_cms', 'main');
-        const unsub = onSnapshot(cmsDocRef, (snap) => {
-            if (snap.exists()) {
-                const remote = snap.data();
-                if (remote?.payload) {
-                    setData(remote.payload);
-                    setDraftData(remote.payload);
-                }
-            }
+        const cmsCollection = collection(db, 'artifacts', appId, 'public', 'data', 'portfolio_cms');
+        let fallbackUnsub = null;
+
+        const applySnapshot = (mainDoc, projectDocs, flowDocs, screenDocs) => {
+            const signature = [
+                mainDoc?.updatedAt || '',
+                mainDoc?.schemaVersion || '',
+                ...projectDocs.map((entry) => `${entry.id}:${entry.updatedAt || ''}`),
+                ...flowDocs.map((entry) => `${entry.projectId}:${entry.id}:${entry.updatedAt || ''}`),
+                ...screenDocs.map((entry) => `${entry.projectId}:${entry.flowId}:${entry.chunkIndex}:${entry.updatedAt || ''}`),
+            ].join('|');
+            if (signature === contentSignatureRef.current)
+                return;
+            const assembled = assemblePortfolio(mainDoc, projectDocs, flowDocs, screenDocs);
+            if (!assembled)
+                return;
+            contentSignatureRef.current = signature;
+            setData(assembled);
+            setDraftData(assembled);
+        };
+
+        const unsub = onSnapshot(cmsCollection, (snapshot) => {
+            const docs = snapshot.docs.map((entry) => ({ docId: entry.id, ...entry.data() }));
+            const mainDoc = docs.find((entry) => entry.docId === 'main') || null;
+            applySnapshot(
+                mainDoc,
+                docs.filter((entry) => entry.kind === 'project'),
+                docs.filter((entry) => entry.kind === 'flow'),
+                docs.filter((entry) => entry.kind === 'screens'),
+            );
             setCloudStatus('synced');
         }, (err) => {
             console.warn('Firestore snapshot error:', err);
             setCloudStatus('offline');
+            // If listing the collection is not permitted, keep the main/legacy
+            // document readable through a direct document listener.
+            if (!fallbackUnsub) {
+                const mainRef = doc(cmsCollection, 'main');
+                fallbackUnsub = onSnapshot(mainRef, (snap) => {
+                    if (!snap.exists())
+                        return;
+                    const assembled = assemblePortfolio({ docId: snap.id, ...snap.data() }, [], [], []);
+                    if (assembled) {
+                        setData(assembled);
+                        setDraftData(assembled);
+                    }
+                }, (fallbackError) => console.warn('Main document fallback failed:', fallbackError));
+            }
         });
-        const securityDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'portfolio_cms', 'security');
+
+        // The encrypted passcode hash is read directly so login keeps working
+        // even if the collection-wide listener is restricted.
+        const securityDocRef = doc(cmsCollection, 'security');
         const unsubSecurity = onSnapshot(securityDocRef, (snap) => {
-            if (snap.exists()) {
-                const sec = snap.data();
-                if (sec?.sha256 || sec?.fallback) {
-                    setCustomPasscodeHashes({ sha256: sec.sha256 || '', fallback: sec.fallback || '' });
-                }
+            if (!snap.exists())
+                return;
+            const security = snap.data();
+            if (security?.sha256 || security?.fallback) {
+                setCustomPasscodeHashes({ sha256: security.sha256 || '', fallback: security.fallback || '' });
             }
         }, (err) => console.warn('Security snapshot error:', err));
+
         return () => {
             unsub();
             unsubSecurity();
+            if (fallbackUnsub)
+                fallbackUnsub();
         };
     }, [user]);
     // 3. Apply document direction, language, title, dynamic favicon & colorScheme
@@ -1018,52 +1103,102 @@ export default function App() {
             sameAs,
         });
     }, [data.profile, isAr]);
-    // Upload Handlers (Update Draft -> Requires Save Click)
+    // Upload Handlers — media goes to Firebase Storage, Firestore stores URLs only.
     const handleFileUpload = (file, onSuccess) => {
         if (!file)
             return;
-        compressImageFile(file, 920, (optimizedDataUrl) => {
-            onSuccess(optimizedDataUrl);
-            triggerToast(isAr ? 'تم رفع الصورة — اضغط Save لحفظها' : 'Portrait loaded — click Save to apply');
-        });
+        if (!hasFirebaseMedia()) {
+            triggerToast(isAr ? 'Firebase Storage غير مهيأ لرفع الصور' : 'Firebase Storage is not configured for uploads');
+            return;
+        }
+        setMediaBusy(true);
+        compressImageToBlob(file, 920, 0.88)
+            .then((blob) => uploadMediaBlob(
+                blob,
+                buildStoragePath(appId, ['profile'], 'portrait', 'webp'),
+                'image/webp',
+            ))
+            .then((url) => {
+                onSuccess(url);
+                triggerToast(isAr ? 'تم رفع الصورة — اضغط Save لحفظها' : 'Portrait uploaded — click Save to apply');
+            })
+            .catch((err) => {
+                console.error('Portrait upload failed:', err);
+                triggerToast(isAr
+                    ? 'فشل رفع الصورة — تحقق من صلاحيات Firebase Storage'
+                    : 'Image upload failed — check Firebase Storage rules');
+            })
+            .finally(() => setMediaBusy(false));
     };
-    const handleCompressedImageUpload = (file, maxWidth, onSuccess) => {
+    const handleCompressedImageUpload = (file, maxWidth, onSuccess, storageFolders = ['uploads'], fileName = 'image') => {
         if (!file)
             return;
-        compressImageFile(file, maxWidth, (url) => {
-            onSuccess(url);
-            triggerToast(isAr ? 'تم رفع الصورة — اضغط Save لحفظها' : 'Image ready — click Save to apply');
-        });
+        if (!hasFirebaseMedia()) {
+            triggerToast(isAr ? 'Firebase Storage غير مهيأ لرفع الصور' : 'Firebase Storage is not configured for uploads');
+            return;
+        }
+        setMediaBusy(true);
+        compressImageToBlob(file, maxWidth, 0.88)
+            .then((blob) => uploadMediaBlob(
+                blob,
+                buildStoragePath(appId, storageFolders, fileName, 'webp'),
+                'image/webp',
+            ))
+            .then((url) => {
+                onSuccess(url);
+                triggerToast(isAr ? 'تم رفع الصورة — اضغط Save لحفظها' : 'Image uploaded — click Save to apply');
+            })
+            .catch((err) => {
+                console.error('Image upload failed:', err);
+                triggerToast(isAr
+                    ? 'فشل رفع الصورة — تحقق من صلاحيات Firebase Storage'
+                    : 'Image upload failed — check Firebase Storage rules');
+            })
+            .finally(() => setMediaBusy(false));
     };
-    // Direct PDF File Upload Handler for CV
+    // Direct PDF File Upload Handler for CV (stored in Firebase Storage)
     const handlePdfUpload = (file) => {
         if (!file)
             return;
-        if (file.size > 750 * 1024) {
+        // The CV is stored as a file in Firebase Storage, so it is no longer
+        // written into Firestore. Cap matches the Storage rule (8 MB).
+        if (file.size > 8 * 1024 * 1024) {
             triggerToast(isAr
-                ? 'ملف الـ PDF أكبر من 750KB — يرجى ضغطه أو وضع رابط Google Drive مباشر'
-                : 'PDF exceeds 750KB — please compress it or paste a direct Drive link');
+                ? 'ملف الـ PDF أكبر من 8MB — يرجى ضغطه أو وضع رابط مباشر'
+                : 'PDF exceeds 8MB — please compress it or paste a direct link');
             return;
         }
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-            const dataUrl = ev.target?.result;
-            if (!dataUrl)
-                return;
-            updateDraft({
-                ...draftData,
-                profile: {
-                    ...draftData.profile,
-                    links: {
-                        ...draftData.profile.links,
-                        cvUrl: dataUrl,
-                        cvFileName: file.name,
+        if (!hasFirebaseMedia()) {
+            triggerToast(isAr ? 'Firebase Storage غير مهيأ لرفع الملفات' : 'Firebase Storage is not configured for uploads');
+            return;
+        }
+        setMediaBusy(true);
+        uploadMediaBlob(
+            file,
+            buildStoragePath(appId, ['profile'], 'cv', 'pdf'),
+            'application/pdf',
+        )
+            .then((url) => {
+                updateDraft({
+                    ...draftData,
+                    profile: {
+                        ...draftData.profile,
+                        links: {
+                            ...draftData.profile.links,
+                            cvUrl: url,
+                            cvFileName: file.name,
+                        },
                     },
-                },
-            });
-            triggerToast(isAr ? 'تم تحميل الملف — اضغط Save لحفظه' : 'PDF loaded — click Save to apply');
-        };
-        reader.readAsDataURL(file);
+                });
+                triggerToast(isAr ? 'تم رفع الملف — اضغط Save لحفظه' : 'CV uploaded — click Save to apply');
+            })
+            .catch((err) => {
+                console.error('CV upload failed:', err);
+                triggerToast(isAr
+                    ? 'فشل رفع ملف الـ CV — تحقق من صلاحيات Firebase Storage'
+                    : 'CV upload failed — check Firebase Storage rules');
+            })
+            .finally(() => setMediaBusy(false));
     };
     const handlePinSubmit = async (e) => {
         e.preventDefault();
@@ -2654,7 +2789,7 @@ export default function App() {
                         ...draftData,
                         projects: draftData.projects.map((p) => p.id === updated.id ? updated : p),
                     });
-                })}/>
+                }, ['projects', editingProject.id, 'icons'], 'icon')}/>
                       </label>
                     </div>
                   </div>
@@ -3030,7 +3165,7 @@ export default function App() {
                                     },
                                 ],
                             } : item));
-                        });
+                        }, ['projects', editingProject.id, 'flows', flow.id, 'screens'], 'screen');
                     }}/>
                                 </label>
                                 <button type="button" onClick={() => {
@@ -3608,9 +3743,9 @@ export default function App() {
                 }} className={`px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${subtlePill}`}>
                     {isAr ? 'تراجع' : 'Discard'}
                   </button>)}
-                <button onClick={handleExplicitSave} className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition shadow-md shadow-emerald-600/25 cursor-pointer">
-                  <Check className="w-4 h-4"/>
-                  <span>{isAr ? 'حفظ التعديلات (Save)' : 'Save Changes'}</span>
+                <button onClick={handleExplicitSave} disabled={mediaBusy} className={`inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-white text-xs font-bold transition shadow-md shadow-emerald-600/25 ${mediaBusy ? 'bg-emerald-600/60 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-500 cursor-pointer'}`}>
+                  {mediaBusy ? <Loader2 className="w-4 h-4 animate-spin"/> : <Check className="w-4 h-4"/>}
+                  <span>{mediaBusy ? (isAr ? 'جاري الرفع...' : 'Uploading...') : (isAr ? 'حفظ التعديلات (Save)' : 'Save Changes')}</span>
                 </button>
               </div>
             </div>
