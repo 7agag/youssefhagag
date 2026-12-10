@@ -687,6 +687,8 @@ export default function App() {
     const touchStartXRef = useRef(0);
     const thumbStripRef = useRef(null);
     const flowTabsRef = useRef(null);
+    const previewButtonRef = useRef(null);
+    const lightboxCloseRef = useRef(null);
     const isAr = locale === 'ar';
     useEffect(() => {
         setLocale(location.pathname.split('/')[1] === 'ar' ? 'ar' : 'en');
@@ -749,6 +751,7 @@ export default function App() {
     const [selectedProject, setSelectedProject] = useState(null);
     const [activeFlowIdx, setActiveFlowIdx] = useState(0);
     const [activeScreenIdx, setActiveScreenIdx] = useState(0);
+    const [lightboxOpen, setLightboxOpen] = useState(false);
     // Admin CMS States
     const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
     const [showPinGate, setShowPinGate] = useState(false);
@@ -968,6 +971,7 @@ export default function App() {
         const dialog = modalRef.current;
         const getFocusable = () => dialog
             ? Array.from(dialog.querySelectorAll('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+                .filter((element) => !element.closest('[inert]'))
             : [];
         const focusable = getFocusable();
         focusable[0]?.focus();
@@ -1288,14 +1292,50 @@ export default function App() {
         setActiveFlowIdx(flowIndex);
         setActiveScreenIdx(0);
     };
-    const scrollThumbnails = (direction) => {
-        const strip = thumbStripRef.current;
-        if (!strip)
+    // ---- Zoom lightbox: reset, keyboard navigation, and focus management ----
+    const lightboxWasOpenRef = useRef(false);
+    useEffect(() => {
+        if (!selectedProject) {
+            setLightboxOpen(false);
+        }
+    }, [selectedProject]);
+    useEffect(() => {
+        if (lightboxOpen) {
+            lightboxWasOpenRef.current = true;
+            lightboxCloseRef.current?.focus();
+        }
+        else if (lightboxWasOpenRef.current) {
+            lightboxWasOpenRef.current = false;
+            previewButtonRef.current?.focus();
+        }
+    }, [lightboxOpen]);
+    useEffect(() => {
+        if (!lightboxOpen)
             return;
-        const amount = Math.max(120, strip.clientWidth * 0.8);
-        const isRtl = window.getComputedStyle(strip).direction === 'rtl';
-        strip.scrollBy({ left: direction * amount * (isRtl ? -1 : 1), behavior: 'smooth' });
-    };
+        const onKeyDown = (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                setLightboxOpen(false);
+                return;
+            }
+            if (totalProjectScreens < 2)
+                return;
+            // RTL-aware: match the physical direction of the on-screen arrow.
+            if (event.key === 'ArrowRight') {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                stepActiveScreen(isAr ? -1 : 1);
+            }
+            else if (event.key === 'ArrowLeft') {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                stepActiveScreen(isAr ? 1 : -1);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown, true);
+        return () => window.removeEventListener('keydown', onKeyDown, true);
+    }, [lightboxOpen, isAr, totalProjectScreens, safeFlowIdx, safeScreenIdx, modalFlows]);
     const persistEditingFlows = (nextFlows) => {
         if (!editingProject)
             return;
@@ -1905,7 +1945,7 @@ export default function App() {
       {selectedProject && (<div onClick={() => setSelectedProject(null)} className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-hidden">
           <div ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="project-modal-title" onClick={(e) => e.stopPropagation()} className="w-full max-w-4xl max-h-[90vh] rounded-3xl border border-line bg-surface text-ink overflow-hidden shadow-2xl flex flex-col">
             {/* Modal Header */}
-            <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
+            <div inert={lightboxOpen} aria-hidden={lightboxOpen ? true : undefined} className="px-4 sm:px-5 py-3 sm:py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <img src={selectedProject.iconUrl} alt="" className="w-11 h-11 rounded-2xl object-cover shrink-0"/>
                 <div className="truncate">
@@ -1923,7 +1963,7 @@ export default function App() {
             </div>
 
             {/* Modal Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden md:overflow-hidden p-4 sm:p-6">
+            <div inert={lightboxOpen} aria-hidden={lightboxOpen ? true : undefined} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden md:overflow-hidden p-4 sm:p-6">
               <div className="md:grid md:grid-cols-12 md:gap-6 md:h-full">
                 {/* Left: active screen, flow tabs, arrows, thumbnails */}
                 <div className="md:col-span-5 flex flex-col items-center gap-2.5 self-start w-full min-w-0">
@@ -1944,18 +1984,16 @@ export default function App() {
                             <ChevronLeft className="w-5 h-5 rtl:rotate-180"/>
                           </button>)}
 
-                        <img src={activeScreen.url} alt={activeScreen.label || (isAr ? 'واجهة التطبيق' : 'App screen')} loading="eager" decoding="async" draggable={false} className="block w-auto max-w-full h-auto max-h-[340px] lg:max-h-[385px] object-contain rounded-2xl sm:rounded-3xl border border-line bg-black/20 shadow-xl"/>
+                        <button ref={previewButtonRef} type="button" onClick={() => setLightboxOpen(true)} aria-label={isAr ? 'عرض الواجهة بحجم كامل' : 'Open screen in full view'} aria-haspopup="dialog" className="group relative block max-w-full cursor-zoom-in rounded-2xl sm:rounded-3xl transition focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface">
+                          <img src={activeScreen.url} alt={activeScreen.label || (isAr ? 'واجهة التطبيق' : 'App screen')} loading="eager" decoding="async" draggable={false} className="block w-auto max-w-full h-auto max-h-[340px] lg:max-h-[385px] object-contain rounded-2xl sm:rounded-3xl border border-line bg-black/20 shadow-xl transition group-hover:brightness-105"/>
+                        </button>
 
                         {showScreenNav && (<button type="button" aria-label={isAr ? 'الواجهة التالية' : 'Next screen'} onClick={() => stepActiveScreen(1)} className="absolute end-1 sm:end-2 top-1/2 -translate-y-1/2 z-10 min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
                             <ChevronRight className="w-5 h-5 rtl:rotate-180"/>
                           </button>)}
                       </div>
 
-                      {showThumbnails && (<div className="w-full flex items-center gap-1.5">
-                          <button type="button" onClick={() => scrollThumbnails(-1)} aria-label={isAr ? 'تحريك الواجهات السابقة' : 'Show previous thumbnails'} className={`shrink-0 min-w-[40px] min-h-[44px] inline-flex items-center justify-center rounded-lg border cursor-pointer ${subtlePill}`}>
-                            <ChevronLeft className="w-4 h-4 rtl:rotate-180"/>
-                          </button>
-                          <div ref={thumbStripRef} className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto scroll-smooth [justify-content:safe_center] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5">
+                      {showThumbnails && (<div ref={thumbStripRef} className="w-full flex items-center gap-1.5 overflow-x-auto scroll-smooth [justify-content:safe_center] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5">
                             {activeFlowScreens.map((screen, screenIdx) => {
                     const isActiveScreen = screenIdx === safeScreenIdx;
                     return (<button key={screen.id} type="button" data-thumb-active={isActiveScreen ? 'true' : undefined} onClick={() => setActiveScreenIdx(screenIdx)} aria-label={`${isAr ? 'عرض واجهة' : 'View screen'}: ${screen.label || screenIdx + 1}`} aria-current={isActiveScreen ? 'true' : undefined} title={screen.label || undefined} className={`flex-1 min-w-[44px] max-w-[76px] h-12 sm:h-14 shrink-0 overflow-hidden rounded-lg border transition cursor-pointer ${isActiveScreen
@@ -1964,10 +2002,6 @@ export default function App() {
                                 <img src={screen.url} alt="" loading={isActiveScreen ? 'eager' : 'lazy'} decoding="async" draggable={false} className="w-full h-full object-cover object-top"/>
                               </button>);
                 })}
-                          </div>
-                          <button type="button" onClick={() => scrollThumbnails(1)} aria-label={isAr ? 'تحريك الواجهات التالية' : 'Show next thumbnails'} className={`shrink-0 min-w-[40px] min-h-[44px] inline-flex items-center justify-center rounded-lg border cursor-pointer ${subtlePill}`}>
-                            <ChevronRight className="w-4 h-4 rtl:rotate-180"/>
-                          </button>
                         </div>)}
 
                       <div className="w-full flex items-center justify-between gap-3 pt-0.5">
@@ -2036,6 +2070,37 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {/* Click-to-zoom lightbox */}
+            {lightboxOpen && activeScreen && (
+              <div role="dialog" aria-modal="true" aria-label={isAr ? 'عرض الواجهة بحجم كامل' : 'Full-screen screen preview'} className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-md flex items-center justify-center p-4 sm:p-8" onClick={() => setLightboxOpen(false)}>
+                <button ref={lightboxCloseRef} type="button" onClick={(e) => { e.stopPropagation(); setLightboxOpen(false); }} aria-label={isAr ? 'إغلاق العرض المكبر' : 'Close enlarged preview'} className="absolute top-4 end-4 z-10 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
+                  <X className="w-5 h-5"/>
+                </button>
+
+                <div className="relative flex items-center justify-center w-full h-full" onClick={(e) => e.stopPropagation()}>
+                  {showScreenNav && (<button type="button" aria-label={isAr ? 'الواجهة السابقة' : 'Previous screen'} onClick={() => stepActiveScreen(-1)} className="absolute start-0 sm:start-2 top-1/2 -translate-y-1/2 z-10 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
+                      <ChevronLeft className="w-6 h-6 rtl:rotate-180"/>
+                    </button>)}
+
+                  <figure className="flex flex-col items-center gap-3 max-w-full">
+                    <img src={activeScreen.url} alt={activeScreen.label || (isAr ? 'واجهة التطبيق' : 'App screen')} loading="eager" decoding="async" draggable={false} className="block w-auto h-auto max-h-[85vh] max-w-[92vw] object-contain rounded-2xl border border-white/10 bg-black/20 shadow-2xl"/>
+                    <figcaption className="flex flex-col items-center gap-1 text-center">
+                      <span className="text-sm font-mono font-semibold text-white/90">
+                        {activeScreen.label || (isAr ? 'واجهة التطبيق' : 'App screen')}
+                      </span>
+                      <span className="text-xs font-mono text-white/60" aria-live="polite">
+                        {safeScreenIdx + 1} / {activeFlowScreens.length}
+                      </span>
+                    </figcaption>
+                  </figure>
+
+                  {showScreenNav && (<button type="button" aria-label={isAr ? 'الواجهة التالية' : 'Next screen'} onClick={() => stepActiveScreen(1)} className="absolute end-0 sm:end-2 top-1/2 -translate-y-1/2 z-10 min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
+                      <ChevronRight className="w-6 h-6 rtl:rotate-180"/>
+                    </button>)}
+                </div>
+              </div>
+            )}
           </div>
         </div>)}
 
