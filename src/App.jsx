@@ -4,6 +4,14 @@ import { FileDown, Languages, Sun, Moon, ArrowUpRight, Sparkles, Zap, Blocks, Ma
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, doc, setDoc, onSnapshot } from 'firebase/firestore';
+import {
+    getProjectFlows,
+    getInspectableFlows,
+    getProjectScreenCount,
+    getStepTarget,
+    getFlowLabel,
+    flattenFlowScreens,
+} from './lib/projectMedia';
 // ============================================================================
 // 1. FIREBASE CONFIGURATION & INITIALIZATION
 // ============================================================================
@@ -677,6 +685,8 @@ export default function App() {
     const modalRef = useRef(null);
     const previousFocusRef = useRef(null);
     const touchStartXRef = useRef(0);
+    const thumbStripRef = useRef(null);
+    const flowTabsRef = useRef(null);
     const isAr = locale === 'ar';
     useEffect(() => {
         setLocale(location.pathname.split('/')[1] === 'ar' ? 'ar' : 'en');
@@ -737,6 +747,7 @@ export default function App() {
     // UI & Modal States
     const [toastMessage, setToastMessage] = useState('');
     const [selectedProject, setSelectedProject] = useState(null);
+    const [activeFlowIdx, setActiveFlowIdx] = useState(0);
     const [activeScreenIdx, setActiveScreenIdx] = useState(0);
     // Admin CMS States
     const [isAdminUnlocked, setIsAdminUnlocked] = useState(false);
@@ -1210,17 +1221,105 @@ export default function App() {
             setFormStatus('error');
         }
     };
+    // ---- Project inspection modal: flow/screen derivation & navigation ----
+    const modalFlows = selectedProject ? getInspectableFlows(selectedProject) : [];
+    const safeFlowIdx = modalFlows.length > 0 ? Math.min(activeFlowIdx, modalFlows.length - 1) : 0;
+    const activeFlow = modalFlows[safeFlowIdx] || null;
+    const activeFlowScreens = activeFlow?.screens || [];
+    const safeScreenIdx = activeFlowScreens.length > 0
+        ? Math.min(activeScreenIdx, activeFlowScreens.length - 1)
+        : 0;
+    const activeScreen = activeFlowScreens[safeScreenIdx] || null;
+    const totalProjectScreens = modalFlows.reduce((sum, flow) => sum + flow.screens.length, 0);
+    const showFlowTabs = modalFlows.length > 1;
+    const showScreenNav = totalProjectScreens > 1;
+    const showThumbnails = activeFlowScreens.length > 1;
+    const editingFlows = editingProject
+        ? getProjectFlows(editingProject, { includeEmpty: true, preserveEmptyNames: true })
+        : [];
+    // Keep the active flow/screen indexes valid if CMS data changes while open.
+    useEffect(() => {
+        if (!selectedProject || modalFlows.length === 0)
+            return;
+        if (activeFlowIdx >= modalFlows.length) {
+            setActiveFlowIdx(modalFlows.length - 1);
+            setActiveScreenIdx(0);
+            return;
+        }
+        const flowScreens = modalFlows[activeFlowIdx]?.screens || [];
+        if (flowScreens.length > 0 && activeScreenIdx >= flowScreens.length) {
+            setActiveScreenIdx(flowScreens.length - 1);
+        }
+    }, [selectedProject, activeFlowIdx, activeScreenIdx, modalFlows.length]);
+    // Keep the active thumbnail visible without any visible scrollbar.
+    useEffect(() => {
+        if (!selectedProject)
+            return;
+        const strip = thumbStripRef.current;
+        if (!strip)
+            return;
+        const activeThumb = strip.querySelector('[data-thumb-active="true"]');
+        if (activeThumb instanceof HTMLElement) {
+            activeThumb.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        }
+    }, [selectedProject, safeFlowIdx, safeScreenIdx]);
+    // Keep the active flow tab visible when stepping across flows.
+    useEffect(() => {
+        if (!selectedProject)
+            return;
+        const tabs = flowTabsRef.current;
+        if (!tabs)
+            return;
+        const activeTab = tabs.querySelector('[data-flow-tab-active="true"]');
+        if (activeTab instanceof HTMLElement) {
+            activeTab.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        }
+    }, [selectedProject, safeFlowIdx]);
+    const stepActiveScreen = (direction) => {
+        if (modalFlows.length === 0)
+            return;
+        const target = getStepTarget(modalFlows, safeFlowIdx, safeScreenIdx, direction);
+        if (!target)
+            return;
+        setActiveFlowIdx(target.flowIndex);
+        setActiveScreenIdx(target.screenIndex);
+    };
+    const jumpToFlow = (flowIndex) => {
+        setActiveFlowIdx(flowIndex);
+        setActiveScreenIdx(0);
+    };
+    const scrollThumbnails = (direction) => {
+        const strip = thumbStripRef.current;
+        if (!strip)
+            return;
+        const amount = Math.max(120, strip.clientWidth * 0.8);
+        const isRtl = window.getComputedStyle(strip).direction === 'rtl';
+        strip.scrollBy({ left: direction * amount * (isRtl ? -1 : 1), behavior: 'smooth' });
+    };
+    const persistEditingFlows = (nextFlows) => {
+        if (!editingProject)
+            return;
+        const updated = {
+            ...editingProject,
+            flows: nextFlows,
+            screens: flattenFlowScreens(nextFlows),
+        };
+        setEditingProject(updated);
+        updateDraft({
+            ...draftData,
+            projects: draftData.projects.map((project) => (project.id === updated.id ? updated : project)),
+        });
+    };
     const handleScreenTouchStart = (event) => {
         touchStartXRef.current = event.touches[0].clientX;
     };
     const handleScreenTouchEnd = (event) => {
-        if (!selectedProject?.screens || selectedProject.screens.length < 2)
+        if (totalProjectScreens < 2)
             return;
         const delta = event.changedTouches[0].clientX - touchStartXRef.current;
         if (Math.abs(delta) < 40)
             return;
-        const length = selectedProject.screens.length;
-        setActiveScreenIdx((prev) => delta < 0 ? (prev + 1) % length : (prev - 1 + length) % length);
+        stepActiveScreen(delta < 0 ? 1 : -1);
     };
     const copyEmail = async () => {
         const email = data.profile.links.email;
@@ -1486,12 +1585,14 @@ export default function App() {
           {/* Projects Grid */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5 sm:gap-6">
             {data.projects.map((project) => {
-            const hasScreens = Array.isArray(project.screens) && project.screens.length > 0;
+            const projectScreenCount = getProjectScreenCount(project);
+            const hasScreens = projectScreenCount > 0;
             const title = isAr ? project.titleAr : project.titleEn;
             const openProject = () => {
                 if (!hasScreens)
                     return;
                 setSelectedProject(project);
+                setActiveFlowIdx(0);
                 setActiveScreenIdx(0);
             };
             const CardTrigger = hasScreens ? 'button' : 'div';
@@ -1535,8 +1636,8 @@ export default function App() {
                       {hasScreens ? (<>
                           <span className={accentSubText}>
                             {isAr
-                        ? `معاينة الواجهات والمعمارية (${project.screens.length})`
-                        : `Inspect Architecture & Screens (${project.screens.length})`}
+                        ? `معاينة الواجهات والمعمارية (${projectScreenCount})`
+                        : `Inspect Architecture & Screens (${projectScreenCount})`}
                           </span>
                           <ArrowUpRight className={`w-4 h-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${accentText}`}/>
                         </>) : (
@@ -1799,12 +1900,12 @@ export default function App() {
       </nav>
 
       {/* ====================================================================
-            PROJECT ARCHITECTURE & LABELED SCREENS MODAL
+            PROJECT ARCHITECTURE & FLOW SCREENS MODAL
         ==================================================================== */}
-      {selectedProject && (<div onClick={() => setSelectedProject(null)} className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="project-modal-title" onClick={(e) => e.stopPropagation()} className="w-full max-w-4xl rounded-3xl border border-line bg-surface text-ink overflow-hidden shadow-2xl my-auto">
+      {selectedProject && (<div onClick={() => setSelectedProject(null)} className="fixed inset-0 z-[90] bg-black/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-hidden">
+          <div ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="project-modal-title" onClick={(e) => e.stopPropagation()} className="w-full max-w-4xl max-h-[90vh] rounded-3xl border border-line bg-surface text-ink overflow-hidden shadow-2xl flex flex-col">
             {/* Modal Header */}
-            <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-line flex items-center justify-between gap-3">
+            <div className="px-4 sm:px-5 py-3 sm:py-4 border-b border-line flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 <img src={selectedProject.iconUrl} alt="" className="w-11 h-11 rounded-2xl object-cover shrink-0"/>
                 <div className="truncate">
@@ -1822,83 +1923,116 @@ export default function App() {
             </div>
 
             {/* Modal Body */}
-            <div className="p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 max-h-[80dvh] overflow-y-auto">
-              {/* Left: Labeled App Screenshots Viewer */}
-              <div onTouchStart={handleScreenTouchStart} onTouchEnd={handleScreenTouchEnd} className="lg:col-span-5 flex flex-col items-center gap-3 lg:sticky lg:top-0 self-start">
-                {selectedProject.screens && selectedProject.screens.length > 0 ? (<>
-                    <div className="relative w-full max-w-[260px] mx-auto flex items-center justify-center">
-                      <img src={selectedProject.screens[activeScreenIdx]?.url} alt={selectedProject.screens[activeScreenIdx]?.label} className="w-full h-auto max-h-[70dvh] object-contain rounded-3xl border border-line shadow-xl"/>
-                    </div>
-                    <div className="text-center space-y-2 w-full">
-                      <p className={`text-xs font-mono font-semibold ${accentSubText}`}>
-                        {selectedProject.screens[activeScreenIdx]?.label}
-                      </p>
-                      {selectedProject.screens.length > 1 && (<div className="flex items-center justify-center gap-2">
-                          <button type="button" aria-label={isAr ? 'الواجهة السابقة' : 'Previous screen'} onClick={() => setActiveScreenIdx((prev) => prev === 0 ? selectedProject.screens.length - 1 : prev - 1)} className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border cursor-pointer ${subtlePill}`}>
+            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden md:overflow-hidden p-4 sm:p-6">
+              <div className="md:grid md:grid-cols-12 md:gap-6 md:h-full">
+                {/* Left: active screen, flow tabs, arrows, thumbnails */}
+                <div className="md:col-span-5 flex flex-col items-center gap-2.5 self-start w-full min-w-0">
+                  {modalFlows.length > 0 && activeScreen ? (<>
+                      {showFlowTabs && (<div ref={flowTabsRef} role="tablist" aria-label={isAr ? 'تدفقات الواجهات' : 'Screen flows'} className="w-full flex items-center gap-1.5 overflow-x-auto scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-0.5">
+                          {modalFlows.map((flow, flowIdx) => {
+                    const isActiveFlow = flowIdx === safeFlowIdx;
+                    return (<button key={flow.id} type="button" role="tab" aria-selected={isActiveFlow} aria-controls="project-screen-panel" data-flow-tab-active={isActiveFlow ? 'true' : undefined} onClick={() => jumpToFlow(flowIdx)} className={`shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition cursor-pointer ${isActiveFlow
+                            ? 'bg-accent border-accent text-white'
+                            : 'bg-surface-2 border-line text-muted hover:text-ink hover:border-accent/45'}`}>
+                              {getFlowLabel(flow, isAr)}
+                            </button>);
+                })}
+                        </div>)}
+
+                      <div id="project-screen-panel" role={showFlowTabs ? 'tabpanel' : undefined} aria-label={showFlowTabs && activeFlow ? getFlowLabel(activeFlow, isAr) : undefined} onTouchStart={handleScreenTouchStart} onTouchEnd={handleScreenTouchEnd} className="relative w-full flex items-center justify-center">
+                        {showScreenNav && (<button type="button" aria-label={isAr ? 'الواجهة السابقة' : 'Previous screen'} onClick={() => stepActiveScreen(-1)} className="absolute start-1 sm:start-2 top-1/2 -translate-y-1/2 z-10 min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
+                            <ChevronLeft className="w-5 h-5 rtl:rotate-180"/>
+                          </button>)}
+
+                        <img src={activeScreen.url} alt={activeScreen.label || (isAr ? 'واجهة التطبيق' : 'App screen')} loading="eager" decoding="async" draggable={false} className="block w-auto max-w-full h-auto max-h-[340px] lg:max-h-[385px] object-contain rounded-2xl sm:rounded-3xl border border-line bg-black/20 shadow-xl"/>
+
+                        {showScreenNav && (<button type="button" aria-label={isAr ? 'الواجهة التالية' : 'Next screen'} onClick={() => stepActiveScreen(1)} className="absolute end-1 sm:end-2 top-1/2 -translate-y-1/2 z-10 min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md shadow-lg hover:bg-black/70 transition cursor-pointer">
+                            <ChevronRight className="w-5 h-5 rtl:rotate-180"/>
+                          </button>)}
+                      </div>
+
+                      {showThumbnails && (<div className="w-full flex items-center gap-1.5">
+                          <button type="button" onClick={() => scrollThumbnails(-1)} aria-label={isAr ? 'تحريك الواجهات السابقة' : 'Show previous thumbnails'} className={`shrink-0 min-w-[40px] min-h-[44px] inline-flex items-center justify-center rounded-lg border cursor-pointer ${subtlePill}`}>
                             <ChevronLeft className="w-4 h-4 rtl:rotate-180"/>
                           </button>
-                          <span className="text-xs font-mono" aria-live="polite">
-                            {activeScreenIdx + 1} / {selectedProject.screens.length}
-                          </span>
-                          <button type="button" aria-label={isAr ? 'الواجهة التالية' : 'Next screen'} onClick={() => setActiveScreenIdx((prev) => prev === selectedProject.screens.length - 1 ? 0 : prev + 1)} className={`min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl border cursor-pointer ${subtlePill}`}>
+                          <div ref={thumbStripRef} className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto scroll-smooth [justify-content:safe_center] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden py-0.5">
+                            {activeFlowScreens.map((screen, screenIdx) => {
+                    const isActiveScreen = screenIdx === safeScreenIdx;
+                    return (<button key={screen.id} type="button" data-thumb-active={isActiveScreen ? 'true' : undefined} onClick={() => setActiveScreenIdx(screenIdx)} aria-label={`${isAr ? 'عرض واجهة' : 'View screen'}: ${screen.label || screenIdx + 1}`} aria-current={isActiveScreen ? 'true' : undefined} title={screen.label || undefined} className={`flex-1 min-w-[44px] max-w-[76px] h-12 sm:h-14 shrink-0 overflow-hidden rounded-lg border transition cursor-pointer ${isActiveScreen
+                            ? 'border-accent ring-2 ring-accent ring-offset-2 ring-offset-surface opacity-100'
+                            : 'border-line opacity-60 hover:opacity-100'}`}>
+                                <img src={screen.url} alt="" loading={isActiveScreen ? 'eager' : 'lazy'} decoding="async" draggable={false} className="w-full h-full object-cover object-top"/>
+                              </button>);
+                })}
+                          </div>
+                          <button type="button" onClick={() => scrollThumbnails(1)} aria-label={isAr ? 'تحريك الواجهات التالية' : 'Show next thumbnails'} className={`shrink-0 min-w-[40px] min-h-[44px] inline-flex items-center justify-center rounded-lg border cursor-pointer ${subtlePill}`}>
                             <ChevronRight className="w-4 h-4 rtl:rotate-180"/>
                           </button>
                         </div>)}
-                    </div>
-                  </>) : (<div className={`w-full h-64 rounded-2xl border flex items-center justify-center text-sm ${subtlePill}`}>
-                    {isAr ? 'لا توجد واجهات مرفوعة بعد' : 'No screenshots uploaded yet'}
-                  </div>)}
-              </div>
 
-              {/* Right: Architectural Case Study & Store Links */}
-              <div className="lg:col-span-7 space-y-5 text-sm">
-                <div className="space-y-2">
-                  <h4 className={`font-mono text-xs font-bold uppercase ${accentText}`}>
-                    {isAr ? 'المشكلة والحل الهندسي' : 'Problem & Engineering Solution'}
-                  </h4>
-                  <p className={`leading-relaxed ${mutedText}`}>
-                    {isAr ? selectedProject.problemAr : selectedProject.problemEn}
-                  </p>
-                  <p className="leading-relaxed">
-                    {isAr ? selectedProject.solutionAr : selectedProject.solutionEn}
-                  </p>
+                      <div className="w-full flex items-center justify-between gap-3 pt-0.5">
+                        <p className={`min-w-0 flex-1 truncate text-xs font-mono font-semibold ${accentSubText}`} title={activeScreen.label || undefined}>
+                          {activeScreen.label || (isAr ? 'واجهة التطبيق' : 'App screen')}
+                        </p>
+                        <span className="shrink-0 text-[11px] font-mono text-muted" aria-live="polite">
+                          {safeScreenIdx + 1} / {activeFlowScreens.length}
+                        </span>
+                      </div>
+                    </>) : (<div className={`w-full h-64 rounded-2xl border flex items-center justify-center text-sm ${subtlePill}`}>
+                      {isAr ? 'لا توجد واجهات مرفوعة بعد' : 'No screenshots uploaded yet'}
+                    </div>)}
                 </div>
 
-                <div className="space-y-2">
-                  <h4 className={`font-mono text-xs font-bold uppercase ${accentText}`}>
-                    {isAr ? 'أبرز القرارات المعمارية' : 'Clean Architecture Highlights'}
-                  </h4>
-                  <ul className="space-y-2">
-                    {(isAr
+                {/* Right: Architectural Case Study & Store Links */}
+                <div className="mt-6 md:mt-0 md:col-span-7 md:h-full md:min-h-0 md:overflow-y-auto md:overflow-x-hidden md:pe-1 space-y-5 text-sm [scrollbar-gutter:stable]">
+                  <div className="space-y-2">
+                    <h4 className={`font-mono text-xs font-bold uppercase ${accentText}`}>
+                      {isAr ? 'المشكلة والحل الهندسي' : 'Problem & Engineering Solution'}
+                    </h4>
+                    <p className={`leading-relaxed ${mutedText}`}>
+                      {isAr ? selectedProject.problemAr : selectedProject.problemEn}
+                    </p>
+                    <p className="leading-relaxed">
+                      {isAr ? selectedProject.solutionAr : selectedProject.solutionEn}
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <h4 className={`font-mono text-xs font-bold uppercase ${accentText}`}>
+                      {isAr ? 'أبرز القرارات المعمارية' : 'Clean Architecture Highlights'}
+                    </h4>
+                    <ul className="space-y-2">
+                      {(isAr
                 ? selectedProject.architectureHighlightsAr
                 : selectedProject.architectureHighlightsEn).map((bullet, idx) => (<li key={idx} className="flex items-start gap-2">
-                        <span className="mt-1 w-1.5 h-1.5 rounded-full bg-accent shrink-0"/>
-                        <span className={mutedText}>{bullet}</span>
-                      </li>))}
-                  </ul>
-                </div>
+                          <span className="mt-1 w-1.5 h-1.5 rounded-full bg-accent shrink-0"/>
+                          <span className={mutedText}>{bullet}</span>
+                        </li>))}
+                    </ul>
+                  </div>
 
-                {/* Tech Stack */}
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedProject.stack.map((tech) => (<span key={tech} className={`px-2.5 py-1 rounded-lg border text-xs font-mono ${subtlePill}`}>
-                      {tech}
-                    </span>))}
-                </div>
+                  {/* Tech Stack */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedProject.stack.map((tech) => (<span key={tech} className={`px-2.5 py-1 rounded-lg border text-xs font-mono ${subtlePill}`}>
+                        {tech}
+                      </span>))}
+                  </div>
 
-                {/* Live Store & Repository Buttons — one consistent violet style */}
-                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-line">
-                  {selectedProject.links.googlePlay && (<a href={selectedProject.links.googlePlay} target="_blank" rel="noopener noreferrer" className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-bold transition">
-                      <BrandIcon name="googleplay" className="w-4 h-4"/>
-                      <span>Google Play</span>
-                    </a>)}
-                  {selectedProject.links.appStore && (<a href={selectedProject.links.appStore} target="_blank" rel="noopener noreferrer" className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-bold transition">
-                      <BrandIcon name="appstore" className="w-4 h-4"/>
-                      <span>App Store</span>
-                    </a>)}
-                  {selectedProject.links.github && (<a href={selectedProject.links.github} target="_blank" rel="noopener noreferrer" className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-bold transition ${subtlePill}`}>
-                      <BrandIcon name="github" className="w-4 h-4"/>
-                      <span>GitHub Source</span>
-                    </a>)}
+                  {/* Live Store & Repository Buttons — one consistent violet style */}
+                  <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-line">
+                    {selectedProject.links.googlePlay && (<a href={selectedProject.links.googlePlay} target="_blank" rel="noopener noreferrer" className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-bold transition">
+                        <BrandIcon name="googleplay" className="w-4 h-4"/>
+                        <span>Google Play</span>
+                      </a>)}
+                    {selectedProject.links.appStore && (<a href={selectedProject.links.appStore} target="_blank" rel="noopener noreferrer" className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-bold transition">
+                        <BrandIcon name="appstore" className="w-4 h-4"/>
+                        <span>App Store</span>
+                      </a>)}
+                    {selectedProject.links.github && (<a href={selectedProject.links.github} target="_blank" rel="noopener noreferrer" className={`min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-bold transition ${subtlePill}`}>
+                        <BrandIcon name="github" className="w-4 h-4"/>
+                        <span>GitHub Source</span>
+                      </a>)}
+                  </div>
                 </div>
               </div>
             </div>
@@ -2365,6 +2499,12 @@ export default function App() {
                         architectureHighlightsAr: ['معمارية نظيفة وإدارة حالة BLoC.'],
                         stack: ['Flutter', 'Dart', 'BLoC'],
                         links: { googlePlay: '', appStore: '', github: 'https://github.com/7agag' },
+                        flows: [{
+                            id: `flow_${Date.now()}`,
+                            nameEn: 'Main Screens',
+                            nameAr: 'الواجهات الرئيسية',
+                            screens: [],
+                        }],
                         screens: [],
                     };
                     updateDraft({ ...draftData, projects: [...draftData.projects, newProj] });
@@ -2399,8 +2539,9 @@ export default function App() {
                               {isAr ? proj.titleAr : proj.titleEn}
                             </div>
                             <div className={`text-[11px] truncate ${mutedText}`}>
-                              {proj.screens?.length || 0}{' '}
-                              {isAr ? 'واجهات' : 'screens'} · {proj.stack.slice(0, 3).join(', ')}
+                              {getProjectScreenCount(proj)}{' '}
+                              {isAr ? 'واجهات' : 'screens'} · {getProjectFlows(proj, { includeEmpty: true }).length}{' '}
+                              {isAr ? 'تدفقات' : 'flows'} · {proj.stack.slice(0, 3).join(', ')}
                             </div>
                           </div>
                         </div>
@@ -2756,83 +2897,136 @@ export default function App() {
                       </div>))}
                   </div>
 
-                  {/* Labeled Screens Manager */}
+                  {/* Screen Flows & Screenshots Manager */}
                   <div className="space-y-3 pt-2 border-t border-zinc-500/15">
-                    <div className="flex items-center justify-between">
-                      <h5 className="font-bold text-violet-400">
-                        {isAr ? 'واجهات التطبيق المسماة' : 'Labeled App Screenshots'}
-                      </h5>
-                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600 text-white font-semibold cursor-pointer">
-                        <Upload className="w-3.5 h-3.5"/>
-                        <span>{isAr ? 'إضافة واجهة' : 'Upload Screen'}</span>
-                        <input type="file" accept="image/*" className="hidden" onChange={(e) => handleCompressedImageUpload(e.target.files?.[0], 640, (url) => {
-                    const newScr = {
-                        id: `scr_${Date.now()}`,
-                        label: `${editingProject.titleEn} — Screen ${(editingProject.screens?.length || 0) + 1}`,
-                        url,
-                    };
-                    const updated = {
-                        ...editingProject,
-                        screens: [...(editingProject.screens || []), newScr],
-                    };
-                    setEditingProject(updated);
-                    updateDraft({
-                        ...draftData,
-                        projects: draftData.projects.map((p) => (p.id === updated.id ? updated : p)),
-                    });
-                })}/>
-                      </label>
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h5 className="font-bold text-violet-400">
+                          {isAr ? 'تدفقات الواجهات والواجهات' : 'Screen Flows & Screenshots'}
+                        </h5>
+                        <p className={`text-[11px] ${mutedText}`}>
+                          {isAr
+                    ? 'أضف أي عدد من التدفقات والواجهات — بدون حد أقصى.'
+                    : 'Add any number of flows and screens — no cap.'}
+                        </p>
+                      </div>
+                      <button type="button" onClick={() => {
+                    persistEditingFlows([
+                        ...editingFlows,
+                        {
+                            id: `flow_${Date.now()}`,
+                            nameEn: `Flow ${editingFlows.length + 1}`,
+                            nameAr: `التدفق ${editingFlows.length + 1}`,
+                            screens: [],
+                        },
+                    ]);
+                }} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-violet-600 text-white font-semibold cursor-pointer shrink-0">
+                        <Plus className="w-3.5 h-3.5"/>
+                        <span>{isAr ? 'إضافة تدفق' : 'Add Flow'}</span>
+                      </button>
                     </div>
 
-                    <div className="space-y-2.5">
-                      {(editingProject.screens || []).map((scr, sIdx) => (<div key={scr.id} className={`p-2.5 rounded-xl border flex items-center gap-2.5 ${subtlePill}`}>
-                          <div className="flex flex-col gap-1">
-                            <button type="button" disabled={sIdx === 0} onClick={() => {
-                        const reordered = moveItem(editingProject.screens, sIdx, -1);
-                        const updated = { ...editingProject, screens: reordered };
-                        setEditingProject(updated);
-                        updateDraft({
-                            ...draftData,
-                            projects: draftData.projects.map((p) => p.id === updated.id ? updated : p),
+                    {editingFlows.length === 0 ? (<div className={`p-3.5 rounded-2xl border text-center text-[11px] ${subtlePill} ${mutedText}`}>
+                        {isAr ? 'أضف تدفقاً أولاً ثم ارفع واجهاته.' : 'Add a flow first, then upload its screens.'}
+                      </div>) : (<div className="space-y-3">
+                        {editingFlows.map((flow, flowIdx) => (<div key={flow.id} className={`p-3 rounded-2xl border space-y-2.5 ${subtlePill}`}>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1">
+                                <button type="button" disabled={flowIdx === 0} onClick={() => persistEditingFlows(moveItem(editingFlows, flowIdx, -1))} aria-label={isAr ? 'تحريك التدفق لأعلى' : 'Move flow up'} className="p-1 rounded bg-white/5 hover:bg-violet-500/20 disabled:opacity-25 cursor-pointer">
+                                  <ArrowUp className="w-3 h-3"/>
+                                </button>
+                                <button type="button" disabled={flowIdx === editingFlows.length - 1} onClick={() => persistEditingFlows(moveItem(editingFlows, flowIdx, 1))} aria-label={isAr ? 'تحريك التدفق لأسفل' : 'Move flow down'} className="p-1 rounded bg-white/5 hover:bg-violet-500/20 disabled:opacity-25 cursor-pointer">
+                                  <ArrowDown className="w-3 h-3"/>
+                                </button>
+                                <span className="font-mono text-[11px] text-violet-400 font-bold ms-1">
+                                  {isAr ? 'تدفق' : 'Flow'} 0{flowIdx + 1}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                <span className={`text-[11px] font-mono ${mutedText}`}>
+                                  {flow.screens.length} {isAr ? 'واجهات' : 'screens'}
+                                </span>
+                                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 text-white font-semibold cursor-pointer text-[11px]">
+                                  <Upload className="w-3 h-3"/>
+                                  <span>{isAr ? 'رفع واجهة' : 'Upload'}</span>
+                                  <input type="file" accept="image/*" className="hidden" onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        handleCompressedImageUpload(file, 640, (url) => {
+                            persistEditingFlows(editingFlows.map((item, idx) => idx === flowIdx ? {
+                                ...item,
+                                screens: [
+                                    ...item.screens,
+                                    {
+                                        id: `scr_${Date.now()}`,
+                                        label: `${editingProject.titleEn} — Screen ${item.screens.length + 1}`,
+                                        url,
+                                    },
+                                ],
+                            } : item));
                         });
-                    }} className="p-0.5 rounded bg-white/5 hover:bg-violet-500/20 disabled:opacity-25 cursor-pointer">
-                              <ArrowUp className="w-3 h-3"/>
-                            </button>
-                            <button type="button" disabled={sIdx === editingProject.screens.length - 1} onClick={() => {
-                        const reordered = moveItem(editingProject.screens, sIdx, 1);
-                        const updated = { ...editingProject, screens: reordered };
-                        setEditingProject(updated);
-                        updateDraft({
-                            ...draftData,
-                            projects: draftData.projects.map((p) => p.id === updated.id ? updated : p),
-                        });
-                    }} className="p-0.5 rounded bg-white/5 hover:bg-violet-500/20 disabled:opacity-25 cursor-pointer">
-                              <ArrowDown className="w-3 h-3"/>
-                            </button>
-                          </div>
-                          <img src={scr.url} alt="" className="w-10 h-16 rounded-lg object-cover shrink-0"/>
-                          <input type="text" value={scr.label} onChange={(e) => {
-                        const updatedScreens = editingProject.screens.map((item) => item.id === scr.id ? { ...item, label: e.target.value } : item);
-                        const updated = { ...editingProject, screens: updatedScreens };
-                        setEditingProject(updated);
-                        updateDraft({
-                            ...draftData,
-                            projects: draftData.projects.map((p) => p.id === updated.id ? updated : p),
-                        });
-                    }} className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border text-xs ${selectSurface}`}/>
-                          <button type="button" onClick={() => {
-                        const updatedScreens = editingProject.screens.filter((item) => item.id !== scr.id);
-                        const updated = { ...editingProject, screens: updatedScreens };
-                        setEditingProject(updated);
-                        updateDraft({
-                            ...draftData,
-                            projects: draftData.projects.map((p) => p.id === updated.id ? updated : p),
-                        });
-                    }} className="p-2 rounded-lg bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 shrink-0 cursor-pointer">
-                            <Trash2 className="w-3.5 h-3.5"/>
-                          </button>
-                        </div>))}
-                    </div>
+                    }}/>
+                                </label>
+                                <button type="button" onClick={() => {
+                        const confirmMessage = isAr
+                            ? 'حذف هذا التدفق وكل واجهاته؟'
+                            : 'Delete this flow and all its screens?';
+                        if (!window.confirm(confirmMessage))
+                            return;
+                        persistEditingFlows(editingFlows.filter((_, idx) => idx !== flowIdx));
+                    }} aria-label={isAr ? 'حذف التدفق' : 'Delete flow'} className="p-1.5 rounded-lg bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 cursor-pointer">
+                                  <Trash2 className="w-3.5 h-3.5"/>
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <input type="text" value={flow.nameEn} onChange={(e) => {
+                        persistEditingFlows(editingFlows.map((item, idx) => idx === flowIdx ? { ...item, nameEn: e.target.value } : item));
+                    }} placeholder="Flow name (EN)" aria-label="Flow name (EN)" className={`w-full px-2.5 py-1.5 rounded-lg border text-xs ${selectSurface}`}/>
+                              <input type="text" value={flow.nameAr} onChange={(e) => {
+                        persistEditingFlows(editingFlows.map((item, idx) => idx === flowIdx ? { ...item, nameAr: e.target.value } : item));
+                    }} placeholder="اسم التدفق (AR)" aria-label="Flow name (AR)" className={`w-full px-2.5 py-1.5 rounded-lg border text-xs ${selectSurface}`}/>
+                            </div>
+
+                            <div className="space-y-2">
+                              {flow.screens.length === 0 ? (<p className={`text-[11px] ${mutedText}`}>
+                                  {isAr ? 'لا توجد واجهات في هذا التدفق بعد.' : 'No screens in this flow yet.'}
+                                </p>) : flow.screens.map((scr, sIdx) => (<div key={scr.id} className={`p-2.5 rounded-xl border flex items-center gap-2.5 ${subtlePill}`}>
+                                  <div className="flex flex-col gap-1">
+                                    <button type="button" disabled={sIdx === 0} onClick={() => {
+                        const reordered = moveItem(flow.screens, sIdx, -1);
+                        persistEditingFlows(editingFlows.map((item, idx) => idx === flowIdx ? { ...item, screens: reordered } : item));
+                    }} aria-label={isAr ? 'تحريك الواجهة لأعلى' : 'Move screen up'} className="p-0.5 rounded bg-white/5 hover:bg-violet-500/20 disabled:opacity-25 cursor-pointer">
+                                      <ArrowUp className="w-3 h-3"/>
+                                    </button>
+                                    <button type="button" disabled={sIdx === flow.screens.length - 1} onClick={() => {
+                        const reordered = moveItem(flow.screens, sIdx, 1);
+                        persistEditingFlows(editingFlows.map((item, idx) => idx === flowIdx ? { ...item, screens: reordered } : item));
+                    }} aria-label={isAr ? 'تحريك الواجهة لأسفل' : 'Move screen down'} className="p-0.5 rounded bg-white/5 hover:bg-violet-500/20 disabled:opacity-25 cursor-pointer">
+                                      <ArrowDown className="w-3 h-3"/>
+                                    </button>
+                                  </div>
+                                  <img src={scr.url} alt="" className="w-10 h-16 rounded-lg object-cover shrink-0"/>
+                                  <input type="text" value={scr.label} onChange={(e) => {
+                        persistEditingFlows(editingFlows.map((item, idx) => idx === flowIdx ? {
+                            ...item,
+                            screens: item.screens.map((screen) => screen.id === scr.id ? { ...screen, label: e.target.value } : screen),
+                        } : item));
+                    }} placeholder={isAr ? 'عنوان الواجهة' : 'Screen label'} aria-label={isAr ? 'عنوان الواجهة' : 'Screen label'} className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border text-xs ${selectSurface}`}/>
+                                  <button type="button" onClick={() => {
+                        persistEditingFlows(editingFlows.map((item, idx) => idx === flowIdx ? {
+                            ...item,
+                            screens: item.screens.filter((screen) => screen.id !== scr.id),
+                        } : item));
+                    }} aria-label={isAr ? 'حذف الواجهة' : 'Delete screen'} className="p-2 rounded-lg bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 shrink-0 cursor-pointer">
+                                    <Trash2 className="w-3.5 h-3.5"/>
+                                  </button>
+                                </div>))}
+                            </div>
+                          </div>))}
+                      </div>)}
                   </div>
                 </div>)}
 
