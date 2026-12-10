@@ -25,6 +25,11 @@ import {
     makeUploadFileName,
     uploadToCloudinary,
 } from './lib/cloudinaryMedia';
+import {
+    CV_DOWNLOAD_FILE_NAME,
+    getCloudinaryAttachmentUrl,
+    isMobileDownloadEnvironment,
+} from './lib/cvDownload';
 // ============================================================================
 // 1. FIREBASE CONFIGURATION & INITIALIZATION (strictly from VITE_* env vars)
 // ============================================================================
@@ -669,6 +674,7 @@ export default function App() {
     const [activeSection, setActiveSection] = useState('ui-layer');
     const [keyboardOpen, setKeyboardOpen] = useState(false);
     const [copiedEmail, setCopiedEmail] = useState(false);
+    const [cvDownloadStatus, setCvDownloadStatus] = useState('idle');
     const [formStatus, setFormStatus] = useState('idle');
     const [formError, setFormError] = useState('');
     const modalRef = useRef(null);
@@ -1625,6 +1631,69 @@ export default function App() {
             triggerToast(isAr ? 'تعذر نسخ الإيميل' : 'Could not copy the email');
         }
     };
+    const downloadCv = async (event) => {
+        event.preventDefault();
+        if (cvDownloadStatus === 'loading')
+            return;
+
+        const attachmentUrl = getCloudinaryAttachmentUrl(cvHref);
+        const triggerDownload = (href) => {
+            const anchor = document.createElement('a');
+            anchor.href = href;
+            anchor.download = CV_DOWNLOAD_FILE_NAME;
+            anchor.rel = 'noopener noreferrer';
+            anchor.style.display = 'none';
+            document.body.appendChild(anchor);
+            try {
+                anchor.click();
+            }
+            finally {
+                anchor.remove();
+            }
+        };
+
+        if (isMobileDownloadEnvironment(navigator.userAgent)) {
+            try {
+                triggerDownload(attachmentUrl);
+                setCvDownloadStatus('fallback');
+            }
+            catch (error) {
+                console.error('CV download could not be started:', error);
+                setCvDownloadStatus('fallback');
+            }
+            return;
+        }
+
+        setCvDownloadStatus('loading');
+        try {
+            if (typeof Blob === 'undefined' || typeof URL.createObjectURL !== 'function')
+                throw new Error('Blob downloads are not supported in this browser.');
+
+            const response = await fetch(attachmentUrl);
+            if (!response.ok)
+                throw new Error(`CV download failed (HTTP ${response.status}).`);
+
+            const blob = await response.blob();
+            const objectUrl = URL.createObjectURL(blob);
+            try {
+                triggerDownload(objectUrl);
+            }
+            finally {
+                window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+            }
+            setCvDownloadStatus('started');
+        }
+        catch (error) {
+            console.error('CV download failed; using the direct attachment URL:', error);
+            try {
+                triggerDownload(attachmentUrl);
+            }
+            catch (fallbackError) {
+                console.error('Direct CV download could not be started:', fallbackError);
+            }
+            setCvDownloadStatus('fallback');
+        }
+    };
     // Theme tokens live in src/styles.css; these strings are the only
     // public-page class constants that need to know about them.
     const isDark = theme === 'dark';
@@ -1647,7 +1716,19 @@ export default function App() {
     const cvHref = data.profile.links.cvUrl && data.profile.links.cvUrl !== '#cv-download'
         ? data.profile.links.cvUrl
         : `${import.meta.env.BASE_URL}Youssef-Hagag-CV.pdf`;
-    const cvFileName = data.profile.links.cvFileName || 'Youssef-Hagag-CV.pdf';
+    const cvAttachmentHref = getCloudinaryAttachmentUrl(cvHref);
+    const cvDownloadFeedback = cvDownloadStatus === 'loading'
+        ? <p role="status" aria-live="polite" className="mt-2 text-xs text-muted">{isAr ? 'جارٍ تجهيز تحميل السيرة الذاتية...' : 'Preparing your CV download...'}</p>
+        : cvDownloadStatus === 'started' || cvDownloadStatus === 'fallback'
+                ? <p role="status" aria-live="polite" className="mt-2 text-xs text-muted">
+                    {cvDownloadStatus === 'started'
+                        ? (isAr ? 'بدأ التحميل. إذا لم يكتمل، ' : 'Download started. If it does not complete, ')
+                        : (isAr ? 'إذا لم يبدأ التحميل، ' : 'If the download does not start, ')}
+                    <a href={cvAttachmentHref} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 text-accent-text">
+                      {isAr ? 'افتح السيرة الذاتية في المتصفح' : 'open or download the CV in a new tab'}
+                    </a>.
+                  </p>
+                : null;
     const nextLocale = isAr ? 'en' : 'ar';
     return (<div className={`min-h-screen transition-colors duration-300 ${shellBg}`}>
       {/* Toast Notification */}
@@ -1809,10 +1890,13 @@ export default function App() {
                 <span>{isAr ? 'استكشف مشاريع الإنتاج' : 'Explore Production Work'}</span>
               </a>
 
-              <a href={cvHref} download={cvFileName} className={`min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl border text-sm font-bold transition ${subtlePill} hover:border-accent/50`}>
-                <FileDown className="w-4 h-4 text-accent-text"/>
-                <span>{isAr ? 'تحميل السيرة الذاتية (CV)' : 'Download CV'}</span>
-              </a>
+              <div className="flex flex-col items-center">
+                <a href={cvAttachmentHref} download={CV_DOWNLOAD_FILE_NAME} onClick={downloadCv} aria-busy={cvDownloadStatus === 'loading'} className={`min-h-[48px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl border text-sm font-bold transition ${subtlePill} hover:border-accent/50`}>
+                  <FileDown className="w-4 h-4 text-accent-text"/>
+                  <span>{cvDownloadStatus === 'loading' ? (isAr ? 'جارٍ التحميل...' : 'Downloading...') : (isAr ? 'تحميل السيرة الذاتية (CV)' : 'Download CV')}</span>
+                </a>
+                {cvDownloadFeedback}
+              </div>
             </div>
           </div>
         </section>
@@ -2135,10 +2219,13 @@ export default function App() {
               <span>{copiedEmail ? (isAr ? 'تم النسخ' : 'Copied') : (isAr ? 'نسخ الإيميل' : 'Copy Email')}</span>
             </button>
 
-            <a href={cvHref} download={cvFileName} className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${subtlePill} hover:border-accent/50`}>
-              <FileDown className="w-4 h-4 text-accent-text"/>
-              <span>{isAr ? 'تحميل CV' : 'Download CV'}</span>
-            </a>
+            <div className="flex flex-col items-start">
+              <a href={cvAttachmentHref} download={CV_DOWNLOAD_FILE_NAME} onClick={downloadCv} aria-busy={cvDownloadStatus === 'loading'} className={`min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold transition ${subtlePill} hover:border-accent/50`}>
+                <FileDown className="w-4 h-4 text-accent-text"/>
+                <span>{cvDownloadStatus === 'loading' ? (isAr ? 'جارٍ التحميل...' : 'Downloading...') : (isAr ? 'تحميل CV' : 'Download CV')}</span>
+              </a>
+              {cvDownloadFeedback}
+            </div>
           </div>
 
           {/* Column 3 (End): Social Profiles + Back to Top */}
